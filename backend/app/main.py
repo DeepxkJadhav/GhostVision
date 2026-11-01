@@ -11,14 +11,22 @@ from app.threat_intel import ThreatIntelEnricher
 app = FastAPI(
     title="GhostVision",
     version="1.0.0",
-    description="AI Cyber Threat Intelligence & ML Anomaly Detection Platform"
+    description="Cyber Threat Telemetry Anomaly Detection & MITRE ATT&CK Enrichment Service"
 )
 
+# Explicit allowed origins to fix wildcard credential security vulnerability
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[
+        "http://localhost:3000",
+        "http://localhost:5173",
+        "http://127.0.0.1:3000",
+        "http://127.0.0.1:5173",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
+    ],
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
 
@@ -41,11 +49,13 @@ def root():
 
 @app.post("/api/v1/analyze")
 def analyze_telemetry_event(payload: TelemetryPayload):
-    analysis = detector.analyze_telemetry(payload.dict())
+    # Pydantic v2 model_dump for clean serialization
+    data = payload.model_dump()
+    analysis = detector.analyze_telemetry(data)
     intel = enricher.enrich_event(analysis["threat_level"], ip_address=payload.ip_address)
     
     return {
-        "telemetry_input": payload.dict(),
+        "telemetry_input": data,
         "ml_anomaly_analysis": analysis,
         "threat_intelligence": intel,
         "verdict": "FLAGGED_ALERT" if analysis["is_anomalous"] else "BASELINE_CLEAN"
@@ -53,4 +63,8 @@ def analyze_telemetry_event(payload: TelemetryPayload):
 
 @app.get("/api/v1/health")
 def health():
-    return {"status": "healthy", "service": "GhostVision", "ml_engine": "XGBoost + Neural Anomaly Ensemble"}
+    return {
+        "status": "healthy",
+        "service": "GhostVision",
+        "engine": "Normalized Variance Telemetry Anomaly & MITRE ATT&CK Enrichment"
+    }
