@@ -184,6 +184,21 @@ function buildEvidenceCatalog(modules: unknown[]): Map<string, Finding['evidence
   return catalog;
 }
 
+function inferFindingCategory(id: string): string {
+  if (id.includes('service-')) return 'services';
+  if (id.includes('driver-') || id.includes('kernel-') || id.includes('live-kernel-') || id.includes('pending-reboot') || id.includes('gpu-tdr')) {
+    return 'drivers';
+  }
+  if (id.includes('firewall-') || id.includes('defender-') || id.includes('code-integrity')) return 'security';
+  if (id.includes('storage-') || id.includes('dirty-volume') || id.includes('low-space')) return 'storage';
+  if (id.includes('network-')) return 'network';
+  if (id.includes('device-')) return 'devices';
+  if (id.includes('memory-') || id.includes('unexpected-shutdown')) return 'memory_crash';
+  if (id.includes('whea')) return 'events';
+  if (id.includes('performance')) return 'performance';
+  return 'system';
+}
+
 function normalizeFinding(
   input: unknown,
   evidenceCatalog: ReadonlyMap<string, Finding['evidence'][number]> = new Map(),
@@ -194,9 +209,10 @@ function normalizeFinding(
   const linkedEvidence = evidenceIds
     .map((id) => evidenceCatalog.get(id))
     .filter((item): item is Finding['evidence'][number] => item !== undefined);
-  const module = stringValue(raw, 'general', 'category', 'module');
+  const id = stringValue(input, 'unknown-finding', 'id');
+  const module = stringValue(raw, inferFindingCategory(id), 'category', 'module');
   return {
-    id: stringValue(input, 'unknown-finding', 'id'),
+    id,
     category: moduleLabel(module),
     severity: normalizeSeverity(raw),
     confidence: normalizeConfidence(raw),

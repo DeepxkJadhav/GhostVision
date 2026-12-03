@@ -512,7 +512,7 @@ pub fn correlate(snapshots: &[ModuleSnapshot]) -> Vec<Finding> {
                     .get("handle_count")
                     .and_then(|value| value.parse::<u64>().ok())
                     .unwrap_or(0);
-                if nonpaged_mb >= 2048 || commit_percent >= 90 || handle_count >= 150_000 {
+                if nonpaged_mb >= 2048 || commit_percent >= 95 || handle_count >= 150_000 {
                     push_finding(
                         &mut findings,
                         &mut seen_ids,
@@ -581,7 +581,7 @@ pub fn correlate(snapshots: &[ModuleSnapshot]) -> Vec<Finding> {
                 let enabled = evidence
                     .facts
                     .get("antivirus_enabled")
-                    .map(|value| value.eq_ignore_ascii_case("true"))
+                    .map(|value| value.eq_ignore_ascii_case("true") || value == "1")
                     .unwrap_or(false);
                 if evidence.facts.contains_key("antivirus_enabled") && !enabled {
                     push_finding(
@@ -603,7 +603,7 @@ pub fn correlate(snapshots: &[ModuleSnapshot]) -> Vec<Finding> {
                 let firewall_enabled = evidence
                     .facts
                     .get("enabled")
-                    .map(|value| value.eq_ignore_ascii_case("true"))
+                    .map(|value| value.eq_ignore_ascii_case("true") || value == "1")
                     .unwrap_or(false);
                 if evidence.facts.contains_key("profile") && !firewall_enabled {
                     push_finding(

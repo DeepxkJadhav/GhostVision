@@ -482,21 +482,9 @@ pub fn metadata_for(action: &ActionId) -> Option<ActionMetadata> {
     }
     if action.as_str().starts_with(SERVICE_RESTART_PREFIX) {
         let name = &action.as_str()[SERVICE_RESTART_PREFIX.len()..];
-        let mut entry = metadata(
-            &format!("{SERVICE_RESTART_PREFIX}{name}"),
-            ActionKind::ServiceRestart,
-            RiskLevel::Reversible,
-            "Restart a conservative Windows service candidate.",
-            120,
-            "Get-Service -Name <validated-service-name> (running-state probe)",
-            false,
-            "The service can be stopped again if the restart produces a regression.",
-        );
-        entry
-            .prerequisites
-            .push("Service must be an observed failed restart candidate".to_owned());
-        return Some(entry);
+        return Some(service_restart_metadata(name));
     }
+    #[cfg(windows)]
     if action.as_str().starts_with(DEVICE_RESTART_PREFIX) {
         let instance_id = &action.as_str()[DEVICE_RESTART_PREFIX.len()..];
         let mut entry = metadata(
@@ -515,6 +503,43 @@ pub fn metadata_for(action: &ActionId) -> Option<ActionMetadata> {
         return Some(entry);
     }
     None
+}
+
+fn service_restart_metadata(name: &str) -> ActionMetadata {
+    #[cfg(windows)]
+    {
+        let mut entry = metadata(
+            &format!("{SERVICE_RESTART_PREFIX}{name}"),
+            ActionKind::ServiceRestart,
+            RiskLevel::Reversible,
+            "Restart a conservative Windows service candidate.",
+            120,
+            "Get-Service -Name <validated-service-name> (running-state probe)",
+            false,
+            "The service can be stopped again if the restart produces a regression.",
+        );
+        entry
+            .prerequisites
+            .push("Service must be an observed failed restart candidate".to_owned());
+        entry
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mut entry = metadata(
+            &format!("{SERVICE_RESTART_PREFIX}{name}"),
+            ActionKind::ServiceRestart,
+            RiskLevel::Reversible,
+            "Restart a conservative systemd service candidate.",
+            120,
+            "systemctl is-active --quiet <validated-unit> (active-state probe)",
+            false,
+            "The service can be stopped again if the restart produces a regression.",
+        );
+        entry
+            .prerequisites
+            .push("Unit must be an observed failed restart candidate".to_owned());
+        entry
+    }
 }
 
 /// Return the actions that the desktop application may present. Static entries
@@ -722,6 +747,11 @@ pub fn run_command(spec: &CommandSpec) -> std::io::Result<CommandOutcome> {
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::process::CommandExt;
+        command.process_group(0);
+    }
     crate::util::apply_trusted_environment(&mut command);
     for (key, value) in &spec.env {
         command.env(key, value);
@@ -779,10 +809,29 @@ pub fn run_command(spec: &CommandSpec) -> std::io::Result<CommandOutcome> {
 /// Terminate a timed-out command and every process it started. Killing only
 /// the direct child would leave tools such as DISM or SFC running after the
 /// deadline, so the whole process tree is stopped with `taskkill /T /F`.
+#[cfg(windows)]
 fn terminate_process_tree(pid: u32) {
     let pid_text = pid.to_string();
     let mut kill = Command::new(crate::util::system32_dir().join("taskkill.exe"));
     kill.args(["/PID", pid_text.as_str(), "/T", "/F"]);
+    kill.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    crate::util::apply_trusted_environment(&mut kill);
+    let _ = kill.status();
+}
+
+/// Stop the complete process group created for a timed-out Linux command.
+/// The group id is the child pid, so negative-pid signalling reaches tools
+/// started by the command without relying on a shell or inherited PATH.
+#[cfg(target_os = "linux")]
+fn terminate_process_tree(pid: u32) {
+    let Ok(program) = crate::util::linux_program("kill") else {
+        return;
+    };
+    let process_group = format!("-{pid}");
+    let mut kill = Command::new(program);
+    kill.args(["-KILL", "--", process_group.as_str()]);
     kill.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -899,35 +948,54 @@ pub fn execute_action(
 }
 
 fn command_specs(action: &ActionId, context: &ActionContext) -> Result<Vec<CommandSpec>, String> {
-    match action.as_str() {
-        DISM_RESTORE_HEALTH => Ok(vec![system::dism_command()]),
-        SFC_REPAIR => Ok(vec![system::sfc_command()]),
-        CHKDSK_SCAN => Ok(vec![system::chkdsk_command()]),
-        FLUSH_DNS => Ok(vec![system_repair::flush_dns_command()]),
-        NETSH_WINSOCK_RESET => Ok(vec![system_repair::netsh_winsock_command()]),
-        NETSH_IP_RESET => Ok(system_repair::netsh_ip_commands()),
-        DEFENDER_QUICK_SCAN => Ok(vec![system_repair::defender_command()?]),
-        value if value.starts_with(SERVICE_RESTART_PREFIX) => {
-            let name = &value[SERVICE_RESTART_PREFIX.len()..];
-            let candidate = context
-                .service_candidates
-                .iter()
-                .find(|candidate| candidate.name.eq_ignore_ascii_case(name))
-                .ok_or_else(|| format!("service '{name}' is no longer an observed candidate"))?;
-            Ok(system::service_restart_commands(&candidate.name))
+    #[cfg(windows)]
+    {
+        match action.as_str() {
+            DISM_RESTORE_HEALTH => Ok(vec![system::dism_command()]),
+            SFC_REPAIR => Ok(vec![system::sfc_command()]),
+            CHKDSK_SCAN => Ok(vec![system::chkdsk_command()]),
+            FLUSH_DNS => Ok(vec![system_repair::flush_dns_command()]),
+            NETSH_WINSOCK_RESET => Ok(vec![system_repair::netsh_winsock_command()]),
+            NETSH_IP_RESET => Ok(system_repair::netsh_ip_commands()),
+            DEFENDER_QUICK_SCAN => Ok(vec![system_repair::defender_command()?]),
+            value if value.starts_with(SERVICE_RESTART_PREFIX) => {
+                let name = &value[SERVICE_RESTART_PREFIX.len()..];
+                let candidate = context
+                    .service_candidates
+                    .iter()
+                    .find(|candidate| candidate.name.eq_ignore_ascii_case(name))
+                    .ok_or_else(|| format!("service '{name}' is no longer an observed candidate"))?;
+                Ok(system::service_restart_commands(&candidate.name))
+            }
+            value if value.starts_with(DEVICE_RESTART_PREFIX) => {
+                let instance_id = &value[DEVICE_RESTART_PREFIX.len()..];
+                let candidate = context
+                    .device_candidates
+                    .iter()
+                    .find(|candidate| candidate.instance_id.eq_ignore_ascii_case(instance_id))
+                    .ok_or_else(|| {
+                        format!("device '{instance_id}' is no longer an observed candidate")
+                    })?;
+                Ok(vec![device::restart_command(&candidate.instance_id)?])
+            }
+            _ => Err("action is not in the remediation catalog".to_owned()),
         }
-        value if value.starts_with(DEVICE_RESTART_PREFIX) => {
-            let instance_id = &value[DEVICE_RESTART_PREFIX.len()..];
-            let candidate = context
-                .device_candidates
-                .iter()
-                .find(|candidate| candidate.instance_id.eq_ignore_ascii_case(instance_id))
-                .ok_or_else(|| {
-                    format!("device '{instance_id}' is no longer an observed candidate")
-                })?;
-            Ok(vec![device::restart_command(&candidate.instance_id)?])
+    }
+    #[cfg(target_os = "linux")]
+    {
+        match action.as_str() {
+            FLUSH_DNS => Ok(vec![linux::flush_dns_command()]),
+            value if value.starts_with(SERVICE_RESTART_PREFIX) => {
+                let name = &value[SERVICE_RESTART_PREFIX.len()..];
+                let candidate = context
+                    .service_candidates
+                    .iter()
+                    .find(|candidate| candidate.name.eq_ignore_ascii_case(name))
+                    .ok_or_else(|| format!("service '{name}' is no longer an observed candidate"))?;
+                Ok(vec![linux::service_restart_command(&candidate.name)?])
+            }
+            _ => Err("action is not supported on Linux".to_owned()),
         }
-        _ => Err("action is not in the remediation catalog".to_owned()),
     }
 }
 
@@ -991,57 +1059,82 @@ fn verify(
     context: &ActionContext,
     metadata: &ActionMetadata,
 ) -> VerificationResult {
-    let probes: Vec<VerificationProbe> = match action.as_str() {
-        DISM_RESTORE_HEALTH => vec![VerificationProbe::with_evidence(
-            system::dism_verify_command(),
-            "no component store corruption detected",
-            "component store corruption detected",
-        )],
-        SFC_REPAIR => vec![VerificationProbe::with_evidence(
-            system::sfc_verify_command(),
-            "did not find any integrity violations",
-            "found integrity violations",
-        )],
-        CHKDSK_SCAN => vec![VerificationProbe::exit_code(system::chkdsk_command())],
-        FLUSH_DNS => vec![VerificationProbe::exit_code(
-            system_repair::dns_verify_command(),
-        )],
-        NETSH_WINSOCK_RESET => {
-            vec![VerificationProbe::exit_code(
-                system_repair::netsh_winsock_verify_command(),
-            )]
+    let probes: Vec<VerificationProbe> = {
+        #[cfg(windows)]
+        {
+            match action.as_str() {
+                DISM_RESTORE_HEALTH => vec![VerificationProbe::with_evidence(
+                    system::dism_verify_command(),
+                    "no component store corruption detected",
+                    "component store corruption detected",
+                )],
+                SFC_REPAIR => vec![VerificationProbe::with_evidence(
+                    system::sfc_verify_command(),
+                    "did not find any integrity violations",
+                    "found integrity violations",
+                )],
+                CHKDSK_SCAN => vec![VerificationProbe::exit_code(system::chkdsk_command())],
+                FLUSH_DNS => vec![VerificationProbe::exit_code(
+                    system_repair::dns_verify_command(),
+                )],
+                NETSH_WINSOCK_RESET => {
+                    vec![VerificationProbe::exit_code(
+                        system_repair::netsh_winsock_verify_command(),
+                    )]
+                }
+                NETSH_IP_RESET => system_repair::netsh_ip_verify_commands()
+                    .into_iter()
+                    .map(VerificationProbe::exit_code)
+                    .collect(),
+                DEFENDER_QUICK_SCAN => system_repair::defender_verify_command()
+                    .map(|spec| vec![VerificationProbe::exit_code(spec)])
+                    .unwrap_or_default(),
+                value if value.starts_with(SERVICE_RESTART_PREFIX) => {
+                    let name = &value[SERVICE_RESTART_PREFIX.len()..];
+                    context
+                        .service_candidates
+                        .iter()
+                        .find(|candidate| candidate.name.eq_ignore_ascii_case(name))
+                        .map(|candidate| {
+                            vec![VerificationProbe::exit_code(system::service_probe_command(
+                                &candidate.name,
+                            ))]
+                        })
+                        .unwrap_or_default()
+                }
+                value if value.starts_with(DEVICE_RESTART_PREFIX) => {
+                    let instance_id = &value[DEVICE_RESTART_PREFIX.len()..];
+                    context
+                        .device_candidates
+                        .iter()
+                        .find(|candidate| candidate.instance_id.eq_ignore_ascii_case(instance_id))
+                        .and_then(|candidate| device::verify_command(&candidate.instance_id))
+                        .map(|spec| vec![VerificationProbe::exit_code(spec)])
+                        .unwrap_or_default()
+                }
+                _ => Vec::new(),
+            }
         }
-        NETSH_IP_RESET => system_repair::netsh_ip_verify_commands()
-            .into_iter()
-            .map(VerificationProbe::exit_code)
-            .collect(),
-        DEFENDER_QUICK_SCAN => system_repair::defender_verify_command()
-            .map(|spec| vec![VerificationProbe::exit_code(spec)])
-            .unwrap_or_default(),
-        value if value.starts_with(SERVICE_RESTART_PREFIX) => {
-            let name = &value[SERVICE_RESTART_PREFIX.len()..];
-            context
-                .service_candidates
-                .iter()
-                .find(|candidate| candidate.name.eq_ignore_ascii_case(name))
-                .map(|candidate| {
-                    vec![VerificationProbe::exit_code(system::service_probe_command(
-                        &candidate.name,
-                    ))]
-                })
-                .unwrap_or_default()
+        #[cfg(target_os = "linux")]
+        {
+            match action.as_str() {
+                FLUSH_DNS => vec![VerificationProbe::exit_code(linux::dns_verify_command())],
+                value if value.starts_with(SERVICE_RESTART_PREFIX) => {
+                    let name = &value[SERVICE_RESTART_PREFIX.len()..];
+                    context
+                        .service_candidates
+                        .iter()
+                        .find(|candidate| candidate.name.eq_ignore_ascii_case(name))
+                        .and_then(|candidate| {
+                            linux::service_probe_command(&candidate.name)
+                                .ok()
+                                .map(|spec| vec![VerificationProbe::exit_code(spec)])
+                        })
+                        .unwrap_or_default()
+                }
+                _ => Vec::new(),
+            }
         }
-        value if value.starts_with(DEVICE_RESTART_PREFIX) => {
-            let instance_id = &value[DEVICE_RESTART_PREFIX.len()..];
-            context
-                .device_candidates
-                .iter()
-                .find(|candidate| candidate.instance_id.eq_ignore_ascii_case(instance_id))
-                .and_then(|candidate| device::verify_command(&candidate.instance_id))
-                .map(|spec| vec![VerificationProbe::exit_code(spec)])
-                .unwrap_or_default()
-        }
-        _ => Vec::new(),
     };
     if probes.is_empty() {
         return VerificationResult::NotApplicable;

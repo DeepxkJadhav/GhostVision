@@ -136,7 +136,7 @@ export default function KernelInspector({ modules, hasScan, scanning, onStartSca
     {
       label: 'Secure Boot & TPM',
       probe: 'UEFI / TPM 2.0',
-      value: `SecureBoot=${secureBootEv?.facts?.secure_boot ?? 'n/a'} · TPM Ready=${tpmEv?.facts?.tpm_ready ?? 'n/a'}`,
+      value: `SecureBoot=${secureBootEv?.facts?.secure_boot || 'n/a'} · TPM Ready=${tpmEv?.facts?.tpm_ready || 'admin req.'}`,
       status: secureBootEv?.facts?.secure_boot === 'true' ? 'Verified' : 'Check policy',
       tone: secureBootEv?.facts?.secure_boot === 'true' ? ('success' as const) : ('neutral' as const),
     },

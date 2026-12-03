@@ -4,8 +4,15 @@ Windows System Doctor is a local-first Windows 10/11 desktop application for evi
 
 It inspects kernel-adjacent and operating-system subsystems, correlates the evidence into confidence-rated findings, presents an explicit repair plan, and verifies each approved action. It does **not** claim that every possible kernel defect can be discovered, and it never runs a generic “PC booster” or silently changes the system.
 
+## Live Demo
+
+![Windows System Doctor live kernel and OS diagnostics walkthrough](docs/demo.gif)
+
+**[Watch the full 720p MP4 walkthrough](docs/demo.mp4)** — live capture showing `Settings` (`Comprehensive` scan profile), concurrent Rust/Win32 subsystem scanning, the **Kernel & driver inspector** (nonpaged/paged pools, kernel handles, Ring-0 driver inventory, HVCI/VBS boot posture, and crash dump headers), evidence-backed findings, local report history, and Dark/Light theme switching.
+
 ## What it checks
 
+- Direct Win32 kernel counters (`Nonpaged Pool`, `Paged Pool`, commit charge, handles, threads, processes), loaded Ring-0 driver modules, NT boot parameters, HVCI/VBS/Vulnerable Driver Blocklist posture, and decoded Minidump/`LiveKernelReports` headers
 - Windows build, boot state, hardware inventory, memory pressure, and paging indicators
 - System/Application event evidence for WHEA, Kernel-Power, disk/storage, drivers, devices, and service failures
 - PnP device and driver state, including failed device starts and filter/block driver signals
@@ -33,7 +40,7 @@ The repair catalog is intentionally limited to supported Windows operations such
 
 ## Architecture
 
-- `src/renderer` — React/TypeScript desktop workflow
+- `src/renderer` — React/TypeScript desktop workflow (*Obsidian Telemetry* UI with explicit Dark/Light themes, `KernelInspector.tsx`, and token system in `tokens.css` / `design-tokens.json` / `DESIGN.md`)
 - `src/main` — Electron security policy, IPC, report persistence, elevation, and native bridge
 - `src/preload` — narrow typed preload API
 - `src/shared` — versioned contracts and shared risk calculations

@@ -18,7 +18,7 @@ use std::{
 mod windows_impl {
     use super::*;
 
-    const DRIVER_QUERY: &str = "$drivers=Get-CimInstance Win32_SystemDriver | Select-Object Name,DisplayName,State,StartMode,ExitCode,PathName; $signed=Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.IsSigned -eq $false} | Select-Object DeviceName,DriverVersion,Manufacturer,InfName,IsSigned; [pscustomobject]@{Drivers=$drivers;Unsigned=$signed} | ConvertTo-Json -Compress -Depth 4";
+    const DRIVER_QUERY: &str = "$drivers=Get-CimInstance Win32_SystemDriver | Select-Object Name,DisplayName,State,Status,StartMode,ExitCode,PathName; $signed=Get-CimInstance Win32_PnPSignedDriver | Where-Object {$_.IsSigned -eq $false -and ($_.DeviceName -or $_.InfName)} | Select-Object DeviceName,DriverVersion,Manufacturer,InfName,IsSigned; [pscustomobject]@{Drivers=$drivers;Unsigned=$signed} | ConvertTo-Json -Compress -Depth 4";
 
     pub fn collect() -> ModuleSnapshot {
         let mut snapshot = ModuleSnapshot {
@@ -29,7 +29,10 @@ mod windows_impl {
             notes: Vec::new(),
         };
 
-        if let Ok(loaded) = crate::kernel::enumerate_loaded_drivers() {
+        let ring0_loaded = crate::kernel::enumerate_loaded_drivers()
+            .ok()
+            .filter(|list| !list.is_empty());
+        if let Some(loaded) = &ring0_loaded {
             let total_loaded = loaded.len();
             let third_party: Vec<_> = loaded
                 .iter()
@@ -77,9 +80,62 @@ mod windows_impl {
         };
 
         if let Some(drivers) = value.get("Drivers") {
-            let mut stopped_manual_count = 0_usize;
-            for driver in json_array(drivers.clone()) {
+            let all_drivers = json_array(drivers.clone());
+
+            if ring0_loaded.is_none() {
+                let mut running_count = 0_usize;
+                let mut third_party_running: Vec<(String, String)> = Vec::new();
+                for driver in &all_drivers {
+                    if !value_string(driver, "State").eq_ignore_ascii_case("Running") {
+                        continue;
+                    }
+                    running_count += 1;
+                    let name = value_string(driver, "Name");
+                    let raw_path = value_string(driver, "PathName");
+                    if !raw_path.is_empty() {
+                        let (norm_path, is_core) = crate::kernel::normalize_driver_path(&raw_path);
+                        if !is_core && !name.is_empty() {
+                            third_party_running.push((name, norm_path));
+                        }
+                    }
+                }
+                let sample_names = third_party_running
+                    .iter()
+                    .take(20)
+                    .map(|(name, _)| name.clone())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let sample_paths = third_party_running
+                    .iter()
+                    .take(15)
+                    .map(|(name, path)| format!("{name} ({path})"))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                snapshot.evidence.push(
+                    Evidence::new(
+                        "driver-loaded-kernel-summary",
+                        ModuleId::Drivers,
+                        "Running kernel drivers (CIM fallback)",
+                        format!(
+                            "Detected {running_count} running kernel drivers via Win32_SystemDriver ({} outside core System32\\drivers).",
+                            third_party_running.len()
+                        ),
+                        Confidence::High,
+                    )
+                    .with_fact("loaded_driver_count", running_count.to_string())
+                    .with_fact("non_system32_driver_count", third_party_running.len().to_string())
+                    .with_fact("non_system32_drivers", sample_names)
+                    .with_fact("non_system32_paths", sample_paths),
+                );
+                snapshot.notes.push(
+                    "Kernel module base addresses (EnumDeviceDrivers) require administrator elevation on this Windows build; fell back to Win32_SystemDriver.".to_owned(),
+                );
+            }
+
+            let mut benign_stopped_count = 0_usize;
+            for driver in all_drivers {
                 let state = value_string(&driver, "State");
+                let status = value_string(&driver, "Status");
                 let start_mode = value_string(&driver, "StartMode");
                 let name = value_string(&driver, "Name");
                 let exit_code = value_string(&driver, "ExitCode")
@@ -88,29 +144,26 @@ mod windows_impl {
                 if name.is_empty() || state.eq_ignore_ascii_case("Running") {
                     continue;
                 }
-                let expected_running = matches!(
+                let is_auto_or_system = matches!(
                     start_mode.to_ascii_lowercase().as_str(),
-                    "boot" | "system" | "auto"
+                    "system" | "auto"
                 );
-                let unexpected_exit = exit_code != 0 && exit_code != 1077;
-                if !expected_running && !unexpected_exit {
-                    stopped_manual_count += 1;
+                let benign_exit = matches!(exit_code, 0 | 31 | 50 | 1077 | 3224698910);
+                let status_unhealthy = !status.is_empty() && !status.eq_ignore_ascii_case("OK");
+                if !is_auto_or_system || (benign_exit && !status_unhealthy) {
+                    benign_stopped_count += 1;
                     continue;
                 }
                 snapshot.evidence.push(
                     Evidence::new(
                         format!("driver-state-{name}"),
                         ModuleId::Drivers,
-                        format!("Critical kernel driver {name} is not running"),
+                        format!("Critical kernel driver {name} reported a fault"),
                         format!(
-                            "Driver {name} ({}) reports state {state}, start mode {start_mode}, exit code {exit_code}.",
+                            "Driver {name} ({}) reports state {state}, status {status}, start mode {start_mode}, exit code {exit_code}.",
                             value_string(&driver, "DisplayName")
                         ),
-                        if unexpected_exit {
-                            Confidence::High
-                        } else {
-                            Confidence::Medium
-                        },
+                        Confidence::High,
                     )
                     .with_fact("driver_name", name)
                     .with_fact("driver_state", state)
@@ -120,9 +173,9 @@ mod windows_impl {
                     .with_fact("path", value_string(&driver, "PathName")),
                 );
             }
-            if stopped_manual_count > 0 {
+            if benign_stopped_count > 0 {
                 snapshot.notes.push(format!(
-                    "{stopped_manual_count} manual/disabled drivers are stopped as expected."
+                    "{benign_stopped_count} inactive/demand/boot-only drivers are stopped normally."
                 ));
             }
         }
@@ -130,17 +183,22 @@ mod windows_impl {
         if let Some(unsigned) = value.get("Unsigned") {
             for driver in json_array(unsigned.clone()) {
                 let name = value_string(&driver, "DeviceName");
+                let inf_name = value_string(&driver, "InfName");
+                if name.is_empty() && inf_name.is_empty() {
+                    continue;
+                }
+                let label = if name.is_empty() { inf_name.clone() } else { name.clone() };
                 snapshot.evidence.push(
                     Evidence::new(
                         format!("driver-unsigned-{}", crate::protocol::new_id("ref")),
                         ModuleId::Drivers,
                         "Unsigned driver inventory entry",
-                        format!("CIM reports that the driver for {name} is not signed."),
+                        format!("CIM reports that the driver for {label} is not signed."),
                         Confidence::High,
                     )
-                    .with_fact("device_name", name)
+                    .with_fact("device_name", label)
                     .with_fact("driver_version", value_string(&driver, "DriverVersion"))
-                    .with_fact("inf_name", value_string(&driver, "InfName")),
+                    .with_fact("inf_name", inf_name),
                 );
             }
         }

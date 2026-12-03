@@ -71,7 +71,14 @@ pub fn collect(include_security_status: bool) -> ModuleSnapshot {
     if let Some(profiles) = value.get("Firewall").and_then(|v| v.as_array()) {
         for profile in profiles {
             let name = value_string(profile, "Name");
-            let enabled = value_string(profile, "Enabled");
+            let raw_enabled = value_string(profile, "Enabled");
+            let enabled = if raw_enabled == "1" || raw_enabled.eq_ignore_ascii_case("true") {
+                "true".to_owned()
+            } else if raw_enabled == "0" || raw_enabled.eq_ignore_ascii_case("false") {
+                "false".to_owned()
+            } else {
+                raw_enabled
+            };
             snapshot.evidence.push(
                 Evidence::new(
                     format!("security-firewall-{name}"),

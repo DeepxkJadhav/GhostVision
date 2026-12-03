@@ -1,5 +1,6 @@
 //! Restore-point checkpoint creation for state-changing remediation.
 
+#[cfg(windows)]
 use super::system;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -9,6 +10,7 @@ pub struct CheckpointOutcome {
 }
 
 /// Attempt one System Restore checkpoint before state-changing repairs.
+#[cfg(windows)]
 pub fn create_restore_point() -> CheckpointOutcome {
     let spec = system::checkpoint_command();
     match super::run_command(&spec) {
@@ -41,6 +43,18 @@ pub fn create_restore_point() -> CheckpointOutcome {
                 "A restore point could not be created because System Protection is unavailable or disabled. Rollback is unavailable for this repair. {error}"
             ),
         },
+    }
+}
+
+/// Linux has no System Restore equivalent in this application. State-changing
+/// repairs therefore report rollback as unavailable and only proceed when the
+/// request explicitly acknowledged that limitation.
+#[cfg(target_os = "linux")]
+pub fn create_restore_point() -> CheckpointOutcome {
+    CheckpointOutcome {
+        created: false,
+        message: "System Restore checkpoints are not available on Linux. Rollback is unavailable for this repair; it will start only after rollback unavailability is explicitly acknowledged."
+            .to_owned(),
     }
 }
 
