@@ -88,6 +88,97 @@ pub fn fixed_powershell_command(script: &str) -> Command {
     command
 }
 
+/// Result of a direct process invocation. Commands never pass through a
+/// shell, and the exit code is retained for evidence-based classification.
+#[derive(Debug, Clone)]
+pub struct CommandOutput {
+    pub exit_code: i32,
+    pub stdout: String,
+    pub stderr: String,
+}
+
+impl CommandOutput {
+    pub fn succeeded(&self) -> bool {
+        self.exit_code == 0
+    }
+}
+
+/// Run a fixed executable with fixed arguments. This helper never consults
+/// the inherited `PATH` and never invokes a command shell. A non-zero exit
+/// status is returned as an error.
+pub fn command_output(program: &Path, args: &[&str]) -> AppResult<CommandOutput> {
+    let output = command_output_allow_failure(program, args)?;
+    if !output.succeeded() {
+        return Err(app_error(format!(
+            "command {} exited with {}: {}",
+            program.display(),
+            output.exit_code,
+            output.stderr.trim()
+        )));
+    }
+    Ok(output)
+}
+
+/// Run a fixed executable and retain a non-zero exit code as evidence rather
+/// than treating it as a collection error.
+pub fn command_output_allow_failure(program: &Path, args: &[&str]) -> AppResult<CommandOutput> {
+    let mut command = Command::new(program);
+    command.args(args);
+    apply_trusted_environment(&mut command);
+    let output = command
+        .output()
+        .map_err(|error| app_error(format!("failed to run {}: {error}", program.display())))?;
+    Ok(CommandOutput {
+        exit_code: output.status.code().unwrap_or(-1),
+        stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+    })
+}
+
+/// Resolve a Linux executable from fixed, administrator-owned system roots.
+/// The inherited `PATH` is never consulted and the result is canonicalized
+/// before it can be executed.
+#[cfg(target_os = "linux")]
+pub fn linux_program(name: &str) -> AppResult<PathBuf> {
+    if name.is_empty()
+        || !name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+    {
+        return Err(app_error("Linux executable name is invalid"));
+    }
+    for root in ["/usr/bin", "/usr/sbin", "/bin", "/sbin"] {
+        let candidate = Path::new(root).join(name);
+        if !candidate.is_file() {
+            continue;
+        }
+        let canonical = candidate.canonicalize().map_err(|error| {
+            app_error(format!(
+                "failed to resolve {}: {error}",
+                candidate.display()
+            ))
+        })?;
+        let canonical_text = canonical.to_string_lossy();
+        if canonical_text.starts_with("/usr/bin/")
+            || canonical_text.starts_with("/usr/sbin/")
+            || canonical_text == "/usr/bin"
+            || canonical_text == "/usr/sbin"
+        {
+            return Ok(canonical);
+        }
+    }
+    Err(app_error(format!(
+        "required Linux executable '{name}' is not available in the fixed system paths"
+    )))
+}
+
+/// Read a Linux diagnostic file without invoking a helper process.
+#[cfg(target_os = "linux")]
+pub fn linux_read_file(path: &Path) -> AppResult<String> {
+    std::fs::read_to_string(path)
+        .map_err(|error| app_error(format!("failed to read {}: {error}", path.display())))
+}
+
 /// Remove inherited environment state that could redirect a "fixed" system
 /// executable or shadow a built-in PowerShell cmdlet, then pin the trusted
 /// search paths. Every spawned remediation command goes through this helper.
@@ -121,7 +212,31 @@ pub fn apply_trusted_environment(command: &mut Command) {
         command.env("ProgramFiles", program_files.as_os_str());
         command.env("ProgramData", program_data.as_os_str());
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        // Loader, shell-startup, and interpreter injection variables are not
+        // inherited by elevated or diagnostic child processes.
+        for variable in [
+            "LD_PRELOAD",
+            "LD_LIBRARY_PATH",
+            "BASH_ENV",
+            "ENV",
+            "IFS",
+            "PATH",
+            "PYTHONPATH",
+            "PERL5LIB",
+            "RUBYLIB",
+            "GCONV_PATH",
+            "HOSTALIASES",
+            "LOCALDOMAIN",
+            "RES_OPTIONS",
+            "RESOLV_HOST_CONF",
+        ] {
+            command.env_remove(variable);
+        }
+        command.env("PATH", "/usr/sbin:/usr/bin:/sbin:/bin");
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = command;
     }
@@ -214,7 +329,13 @@ pub fn powershell_json<T: DeserializeOwned>(script: &str) -> AppResult<T> {
             String::from_utf8_lossy(&output.stderr).trim()
         )));
     }
-    serde_json::from_slice(&output.stdout)
+    let trimmed = String::from_utf8_lossy(&output.stdout);
+    let payload = if trimmed.trim().is_empty() {
+        b"null"
+    } else {
+        output.stdout.as_slice()
+    };
+    serde_json::from_slice(payload)
         .map_err(|e| app_error(format!("invalid JSON from PowerShell collector: {e}")))
 }
 

@@ -1,0 +1,121 @@
+{
+  "$schema": "https://tr.designtokens.org/format/",
+  "name": "Windows System Doctor — Obsidian Telemetry",
+  "version": "2.0.0",
+  "description": "Precision Windows kernel diagnostics and remediation design tokens.",
+  "color": {
+    "dark": {
+      "bgCanvas": "#0b0e14",
+      "bgSidebar": "#0e121a",
+      "bgSurface": "#12161f",
+      "bgSurfaceElevated": "#171c28",
+      "bgSurfaceMuted": "#1e2534",
+      "bgOverlay": "rgba(7, 10, 16, 0.78)",
+      "textPrimary": "#f1f5f9",
+      "textSecondary": "#b6c2d3",
+      "textMuted": "#7d8ca3",
+      "borderSubtle": "#222938",
+      "borderStrong": "#313b4f",
+      "accent": "#2e90fa",
+      "accentHover": "#53a7ff",
+      "accentSoft": "rgba(46, 144, 250, 0.14)",
+      "accentText": "#8ec5ff",
+      "focusRing": "#60a5fa",
+      "success": "#34d399",
+      "successSoft": "rgba(52, 211, 153, 0.13)",
+      "warning": "#fbbf24",
+      "warningSoft": "rgba(251, 191, 36, 0.13)",
+      "danger": "#f87171",
+      "dangerSoft": "rgba(248, 113, 113, 0.14)",
+      "severityCritical": "#f87171",
+      "severityCriticalBg": "rgba(248, 113, 113, 0.15)",
+      "severityHigh": "#fb923c",
+      "severityHighBg": "rgba(251, 146, 60, 0.15)",
+      "severityMedium": "#fbbf24",
+      "severityMediumBg": "rgba(251, 191, 36, 0.14)",
+      "severityLow": "#38bdf8",
+      "severityLowBg": "rgba(56, 189, 248, 0.14)",
+      "severityInfo": "#94a3b8",
+      "severityInfoBg": "rgba(148, 163, 184, 0.14)"
+    },
+    "light": {
+      "bgCanvas": "#f4f5f7",
+      "bgSidebar": "#f8f9fb",
+      "bgSurface": "#ffffff",
+      "bgSurfaceElevated": "#f9fafb",
+      "bgSurfaceMuted": "#eceff3",
+      "bgOverlay": "rgba(15, 23, 42, 0.52)",
+      "textPrimary": "#111827",
+      "textSecondary": "#4b5563",
+      "textMuted": "#6b7280",
+      "borderSubtle": "#e2e5ea",
+      "borderStrong": "#cbd2dc",
+      "accent": "#0f62fe",
+      "accentHover": "#0353e9",
+      "accentSoft": "rgba(15, 98, 254, 0.09)",
+      "accentText": "#0f62fe",
+      "focusRing": "#2563eb",
+      "success": "#059669",
+      "successSoft": "#ecfdf5",
+      "warning": "#b45309",
+      "warningSoft": "#fffbeb",
+      "danger": "#dc2626",
+      "dangerSoft": "#fef2f2",
+      "severityCritical": "#b91c1c",
+      "severityCriticalBg": "#fee2e2",
+      "severityHigh": "#c2410c",
+      "severityHighBg": "#ffedd5",
+      "severityMedium": "#a16207",
+      "severityMediumBg": "#fef3c7",
+      "severityLow": "#0369a1",
+      "severityLowBg": "#e0f2fe",
+      "severityInfo": "#475569",
+      "severityInfoBg": "#f1f5f9"
+    }
+  },
+  "typography": {
+    "fontSans": "\"Segoe UI Variable Text\", \"Segoe UI Variable\", \"Segoe UI\", system-ui, -apple-system, sans-serif",
+    "fontDisplay": "\"Segoe UI Variable Display\", \"Segoe UI Variable\", \"Segoe UI\", system-ui, sans-serif",
+    "fontMono": "\"Cascadia Mono\", \"Cascadia Code\", \"Consolas\", ui-monospace, SFMono-Regular, monospace",
+    "scale": {
+      "micro": { "size": "11px", "lineHeight": "1.35", "letterSpacing": "0.06em" },
+      "caption": { "size": "12px", "lineHeight": "1.45" },
+      "body": { "size": "14px", "lineHeight": "1.55" },
+      "subheading": { "size": "16px", "lineHeight": "1.35", "letterSpacing": "-0.01em" },
+      "heading": { "size": "22px", "lineHeight": "1.2", "letterSpacing": "-0.02em" },
+      "display": { "size": "32px", "lineHeight": "1.12", "letterSpacing": "-0.025em" }
+    }
+  },
+  "spacing": {
+    "1": "4px",
+    "2": "8px",
+    "3": "12px",
+    "4": "16px",
+    "5": "20px",
+    "6": "24px",
+    "8": "32px",
+    "10": "40px"
+  },
+  "radius": {
+    "sm": "6px",
+    "md": "8px",
+    "lg": "12px",
+    "xl": "16px",
+    "pill": "9999px"
+  },
+  "elevation": {
+    "shadowSmDark": "0 1px 2px rgba(0, 0, 0, 0.36)",
+    "shadowMdDark": "0 10px 30px rgba(0, 0, 0, 0.42)",
+    "shadowSmLight": "0 1px 3px rgba(15, 23, 42, 0.06)",
+    "shadowMdLight": "0 12px 28px rgba(15, 23, 42, 0.08)"
+  },
+  "motion": {
+    "fast": "140ms cubic-bezier(0.16, 1, 0.3, 1)",
+    "base": "220ms cubic-bezier(0.16, 1, 0.3, 1)"
+  },
+  "breakpoints": {
+    "compact": "1080px",
+    "tablet": "820px",
+    "mobile": "560px"
+  }
+}

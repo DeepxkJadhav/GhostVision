@@ -8,6 +8,8 @@ pub mod checkpoint;
 pub mod device;
 pub mod system;
 pub mod system_repair;
+#[cfg(target_os = "linux")]
+pub mod linux;
 
 pub use crate::protocol::RiskLevel;
 use crate::{
@@ -46,6 +48,7 @@ impl ActionId {
         if value.is_empty() || value.len() > 320 {
             return Err("action id is empty or too long".to_owned());
         }
+        #[cfg(windows)]
         if matches!(
             value,
             DISM_RESTORE_HEALTH
@@ -58,17 +61,38 @@ impl ActionId {
         ) {
             return Ok(Self(value.to_owned()));
         }
+        #[cfg(target_os = "linux")]
+        if value == FLUSH_DNS {
+            return Ok(Self(value.to_owned()));
+        }
+        #[cfg(target_os = "linux")]
+        if matches!(
+            value,
+            DISM_RESTORE_HEALTH
+                | SFC_REPAIR
+                | CHKDSK_SCAN
+                | NETSH_WINSOCK_RESET
+                | NETSH_IP_RESET
+                | DEFENDER_QUICK_SCAN
+        ) {
+            return Err(format!("action '{value}' is not supported on Linux"));
+        }
         if let Some(name) = value.strip_prefix(SERVICE_RESTART_PREFIX) {
             if crate::services::valid_service_name(name) {
                 return Ok(Self(value.to_owned()));
             }
             return Err("service restart action has an invalid service name".to_owned());
         }
+        #[cfg(windows)]
         if let Some(instance_id) = value.strip_prefix(DEVICE_RESTART_PREFIX) {
             if crate::devices::valid_instance_id(instance_id) {
                 return Ok(Self(value.to_owned()));
             }
             return Err("device restart action has an invalid PnP instance id".to_owned());
+        }
+        #[cfg(target_os = "linux")]
+        if value.starts_with(DEVICE_RESTART_PREFIX) {
+            return Err("device restart actions are not supported on Linux".to_owned());
         }
         Err(format!("unknown action id '{value}'"))
     }
@@ -233,6 +257,18 @@ fn split_fact_list(value: Option<&String>) -> Vec<String> {
 
 /// Static catalog entries. Dynamic entries have the same constrained metadata.
 pub fn catalog() -> Vec<ActionMetadata> {
+    #[cfg(windows)]
+    {
+        windows_catalog()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        linux_catalog()
+    }
+}
+
+#[cfg(windows)]
+fn windows_catalog() -> Vec<ActionMetadata> {
     vec![
         metadata(
             DISM_RESTORE_HEALTH,
@@ -307,6 +343,20 @@ pub fn catalog() -> Vec<ActionMetadata> {
     ]
 }
 
+#[cfg(target_os = "linux")]
+fn linux_catalog() -> Vec<ActionMetadata> {
+    vec![metadata(
+        FLUSH_DNS,
+        ActionKind::Network,
+        RiskLevel::Safe,
+        "Flush the systemd-resolved DNS resolver cache.",
+        60,
+        "resolvectl statistics (resolver availability probe)",
+        false,
+        "The cache is rebuilt automatically; no persistent configuration changes.",
+    )]
+}
+
 /// Build one catalog entry with every policy field explicit at the call site.
 #[allow(clippy::too_many_arguments)]
 fn metadata(
@@ -330,10 +380,7 @@ fn metadata(
         description: summary.to_owned(),
         severity,
         summary: summary.to_owned(),
-        prerequisites: vec![
-            "Windows 10 or Windows 11".to_owned(),
-            "Administrator elevation".to_owned(),
-        ],
+        prerequisites: platform_prerequisites(),
         expected_effect: summary.to_owned(),
         timeout_seconds,
         estimated_duration_seconds: timeout_seconds,
@@ -345,6 +392,23 @@ fn metadata(
         rollback_strategy: rollback_strategy.to_owned(),
         rollback_available,
         advanced: risk == RiskLevel::Advanced,
+    }
+}
+
+fn platform_prerequisites() -> Vec<String> {
+    #[cfg(windows)]
+    {
+        vec![
+            "Windows 10 or Windows 11".to_owned(),
+            "Administrator elevation".to_owned(),
+        ]
+    }
+    #[cfg(target_os = "linux")]
+    {
+        vec![
+            "Linux with systemd".to_owned(),
+            "Administrator elevation through PolicyKit".to_owned(),
+        ]
     }
 }
 
@@ -367,7 +431,13 @@ fn title_for(kind: ActionKind, action_id: &str) -> String {
         ActionKind::SystemImage => "Repair the Windows component store".to_owned(),
         ActionKind::SystemFile => "Repair protected Windows system files".to_owned(),
         ActionKind::DiskScan => "Scan the Windows system volume".to_owned(),
-        ActionKind::ServiceRestart => "Restart a failed Windows service".to_owned(),
+        ActionKind::ServiceRestart => {
+            if let Some(name) = action_id.strip_prefix(SERVICE_RESTART_PREFIX) {
+                format!("Restart service: {name}")
+            } else {
+                "Restart a failed Windows service".to_owned()
+            }
+        }
         ActionKind::Network if action_id == NETSH_WINSOCK_RESET => {
             "Reset the Winsock catalog".to_owned()
         }
@@ -376,7 +446,13 @@ fn title_for(kind: ActionKind, action_id: &str) -> String {
         }
         ActionKind::Network => "Flush the DNS resolver cache".to_owned(),
         ActionKind::Defender => "Run a Microsoft Defender quick scan".to_owned(),
-        ActionKind::DeviceRestart => "Restart a problem device".to_owned(),
+        ActionKind::DeviceRestart => {
+            if let Some(id) = action_id.strip_prefix(DEVICE_RESTART_PREFIX) {
+                format!("Restart PnP device: {id}")
+            } else {
+                "Restart a problem device".to_owned()
+            }
+        }
     }
 }
 
@@ -995,36 +1071,7 @@ fn truncate(value: &str, maximum: usize) -> String {
 }
 
 pub fn is_elevated() -> bool {
-    #[cfg(windows)]
-    {
-        use std::{ffi::c_void, ptr::null_mut};
-        use windows_sys::Win32::{
-            Foundation::{CloseHandle, HANDLE},
-            Security::{GetTokenInformation, TokenElevation, TOKEN_QUERY},
-            System::Threading::{GetCurrentProcess, OpenProcessToken},
-        };
-        unsafe {
-            let mut token: HANDLE = null_mut();
-            if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
-                return false;
-            }
-            let mut elevation = [0_u8; 4];
-            let mut returned = 0_u32;
-            let ok = GetTokenInformation(
-                token,
-                TokenElevation,
-                elevation.as_mut_ptr().cast::<c_void>(),
-                elevation.len() as u32,
-                &mut returned,
-            );
-            CloseHandle(token);
-            ok != 0 && u32::from_le_bytes(elevation) != 0
-        }
-    }
-    #[cfg(not(windows))]
-    {
-        false
-    }
+    crate::platform::is_elevated()
 }
 
 #[cfg(test)]

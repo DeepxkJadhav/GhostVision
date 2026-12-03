@@ -87,3 +87,40 @@ fn failed_service_finding_only_recommends_a_known_restart_candidate() {
         vec!["service-restart:spooler"]
     );
 }
+
+#[test]
+fn kernel_bugcheck_and_driver_verifier_correlate_into_findings() {
+    let bugcheck_ev = Evidence::new(
+        "dump-1",
+        ModuleId::MemoryCrash,
+        "Crash minidump: 120126-10125-01.dmp (0x00000133 DPC_WATCHDOG_VIOLATION)",
+        "Decoded PAGEDU64 header: Stop 0x00000133",
+        Confidence::High,
+    )
+    .with_fact("bugcheck_code", "0x00000133")
+    .with_fact("live_kernel_report", "false")
+    .with_fact("dump_name", "120126-10125-01.dmp");
+
+    let verifier_ev = Evidence::new(
+        "kernel-boot-posture",
+        ModuleId::System,
+        "Kernel boot, integrity & pending reboot posture",
+        "Driver Verifier active",
+        Confidence::High,
+    )
+    .with_fact("driver_verifier_active", "true")
+    .with_fact("driver_verifier_targets", "myfault.sys")
+    .with_fact("test_signing", "true")
+    .with_fact("pending_reboot", "true")
+    .with_fact("pending_reboot_reasons", "CBS RebootPending");
+
+    let findings = correlate(&[
+        snapshot(ModuleId::MemoryCrash, vec![bugcheck_ev]),
+        snapshot(ModuleId::System, vec![verifier_ev]),
+    ]);
+    let ids: Vec<&str> = findings.iter().map(|f| f.id.as_str()).collect();
+    assert!(ids.contains(&"finding-kernel-bugcheck"));
+    assert!(ids.contains(&"finding-kernel-driver-verifier"));
+    assert!(ids.contains(&"finding-kernel-test-signing"));
+    assert!(ids.contains(&"finding-pending-reboot"));
+}

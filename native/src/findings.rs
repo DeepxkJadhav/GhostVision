@@ -66,6 +66,79 @@ pub fn correlate(snapshots: &[ModuleSnapshot]) -> Vec<Finding> {
                         },
                     );
                 }
+                Some("bugcheck") if evidence.confidence != Confidence::Low => {
+                    let stop_code = evidence
+                        .facts
+                        .get("bugcheck_code")
+                        .cloned()
+                        .unwrap_or_else(|| "unknown".to_owned());
+                    push_finding(
+                        &mut findings,
+                        &mut seen_ids,
+                        Finding {
+                            id: "finding-kernel-bugcheck".to_owned(),
+                            title: "Windows recovered from a kernel bugcheck (BSOD)".to_owned(),
+                            description: format!("Windows logged a kernel stop event (code {stop_code}). System image integrity checks are safe first-line steps while reviewing the faulting driver."),
+                            impact: "Kernel bugchecks terminate the OS immediately and can cause unsaved data loss or filesystem corruption.".to_owned(),
+                            severity: Severity::Critical,
+                            confidence: Confidence::High,
+                            evidence_ids: vec![evidence.id.clone()],
+                            recommended_action_ids: vec!["dism-restore-health".to_owned(), "sfc-repair".to_owned()],
+                            requires_restart: true,
+                        },
+                    );
+                }
+                Some("gpu_tdr") if evidence.confidence != Confidence::Low => {
+                    push_finding(
+                        &mut findings,
+                        &mut seen_ids,
+                        Finding {
+                            id: "finding-gpu-tdr-reset".to_owned(),
+                            title: "Display kernel driver timeout recovery (TDR) occurred".to_owned(),
+                            description: "Event 4101 indicates the graphics driver stopped responding and Windows reset the GPU pipeline.".to_owned(),
+                            impact: "Applications or the desktop compositor may freeze briefly or crash under GPU load.".to_owned(),
+                            severity: Severity::Medium,
+                            confidence: Confidence::High,
+                            evidence_ids: vec![evidence.id.clone()],
+                            recommended_action_ids: Vec::new(),
+                            requires_restart: false,
+                        },
+                    );
+                }
+                Some("code_integrity") if evidence.confidence != Confidence::Low => {
+                    push_finding(
+                        &mut findings,
+                        &mut seen_ids,
+                        Finding {
+                            id: "finding-code-integrity-block".to_owned(),
+                            title: "Kernel Code Integrity blocked or flagged a binary".to_owned(),
+                            description: "Windows Code Integrity logged a signature, HVCI, or driver-block policy event.".to_owned(),
+                            impact: "An unsigned, corrupted, or blocklisted kernel driver/module failed verification.".to_owned(),
+                            severity: Severity::High,
+                            confidence: Confidence::High,
+                            evidence_ids: vec![evidence.id.clone()],
+                            recommended_action_ids: Vec::new(),
+                            requires_restart: false,
+                        },
+                    );
+                }
+                Some("driver") if evidence.confidence != Confidence::Low => {
+                    push_finding(
+                        &mut findings,
+                        &mut seen_ids,
+                        Finding {
+                            id: "finding-kernel-driver-event".to_owned(),
+                            title: "Kernel PnP or driver framework reported a load failure".to_owned(),
+                            description: "System event logs show a kernel driver load or User-Mode Driver Framework (UMDF) fault.".to_owned(),
+                            impact: "Affected hardware or filter components may degrade or cause instability.".to_owned(),
+                            severity: Severity::Medium,
+                            confidence: Confidence::Medium,
+                            evidence_ids: vec![evidence.id.clone()],
+                            recommended_action_ids: Vec::new(),
+                            requires_restart: false,
+                        },
+                    );
+                }
                 Some("service") if evidence.confidence != Confidence::Low => {
                     let service_name = evidence
                         .facts
@@ -128,6 +201,125 @@ pub fn correlate(snapshots: &[ModuleSnapshot]) -> Vec<Finding> {
                         confidence: evidence.confidence,
                         evidence_ids: vec![evidence.id.clone()],
                         recommended_action_ids: vec![format!("device-restart:{instance_id}")],
+                        requires_restart: false,
+                    },
+                );
+            }
+
+            if evidence.module == crate::protocol::ModuleId::System && evidence.id == "kernel-boot-posture" {
+                let verifier_active = evidence
+                    .facts
+                    .get("driver_verifier_active")
+                    .map(|value| value == "true")
+                    .unwrap_or(false);
+                let test_signing = evidence
+                    .facts
+                    .get("test_signing")
+                    .map(|value| value == "true")
+                    .unwrap_or(false);
+                let no_integrity = evidence
+                    .facts
+                    .get("no_integrity_checks")
+                    .map(|value| value == "true")
+                    .unwrap_or(false);
+                let pending_reboot = evidence
+                    .facts
+                    .get("pending_reboot")
+                    .map(|value| value == "true")
+                    .unwrap_or(false);
+
+                if verifier_active {
+                    let targets = evidence
+                        .facts
+                        .get("driver_verifier_targets")
+                        .cloned()
+                        .unwrap_or_default();
+                    push_finding(
+                        &mut findings,
+                        &mut seen_ids,
+                        Finding {
+                            id: "finding-kernel-driver-verifier".to_owned(),
+                            title: "Windows Driver Verifier is active".to_owned(),
+                            description: format!("Driver Verifier stress flags are enabled ({targets}). Unless actively debugging a driver, this causes severe overhead and intentional BSODs on minor driver violations."),
+                            impact: "Elevated CPU/pool overhead and frequent bugchecks if any driver fails strict verifier checks.".to_owned(),
+                            severity: Severity::High,
+                            confidence: Confidence::High,
+                            evidence_ids: vec![evidence.id.clone()],
+                            recommended_action_ids: Vec::new(),
+                            requires_restart: true,
+                        },
+                    );
+                }
+                if test_signing || no_integrity {
+                    push_finding(
+                        &mut findings,
+                        &mut seen_ids,
+                        Finding {
+                            id: "finding-kernel-test-signing".to_owned(),
+                            title: "Kernel driver signature enforcement is weakened".to_owned(),
+                            description: "SystemStartOptions indicates TESTSIGNING or NOINTEGRITYCHECKS is active in boot configuration.".to_owned(),
+                            impact: "Unverified or test-signed kernel drivers may load into Ring-0, reducing platform integrity.".to_owned(),
+                            severity: Severity::High,
+                            confidence: Confidence::High,
+                            evidence_ids: vec![evidence.id.clone()],
+                            recommended_action_ids: Vec::new(),
+                            requires_restart: true,
+                        },
+                    );
+                }
+                if pending_reboot {
+                    let reasons = evidence
+                        .facts
+                        .get("pending_reboot_reasons")
+                        .cloned()
+                        .unwrap_or_default();
+                    push_finding(
+                        &mut findings,
+                        &mut seen_ids,
+                        Finding {
+                            id: "finding-pending-reboot".to_owned(),
+                            title: "Windows has a pending system restart".to_owned(),
+                            description: format!("Servicing or file-rename operations are queued for the next boot ({reasons})."),
+                            impact: "Component store repairs (DISM/SFC) and driver updates may remain incomplete until Windows restarts.".to_owned(),
+                            severity: Severity::Medium,
+                            confidence: Confidence::High,
+                            evidence_ids: vec![evidence.id.clone()],
+                            recommended_action_ids: Vec::new(),
+                            requires_restart: true,
+                        },
+                    );
+                }
+            }
+
+            if evidence.module == crate::protocol::ModuleId::Drivers
+                && evidence
+                    .facts
+                    .get("driver_critical_stopped")
+                    .map(|value| value == "true")
+                    .unwrap_or(false)
+            {
+                let driver_name = evidence
+                    .facts
+                    .get("driver_name")
+                    .cloned()
+                    .unwrap_or_else(|| "unknown".to_owned());
+                let start_mode = evidence
+                    .facts
+                    .get("start_mode")
+                    .cloned()
+                    .unwrap_or_default();
+                push_finding(
+                    &mut findings,
+                    &mut seen_ids,
+                    Finding {
+                        id: format!("finding-kernel-driver-stopped-{driver_name}"),
+                        title: format!("Auto/Boot kernel driver {driver_name} is not running"),
+                        description: format!("Kernel driver {driver_name} has start mode {start_mode} but is currently stopped."),
+                        impact: "Dependent hardware, security filter, or subsystem capabilities may be degraded.".to_owned(),
+                        severity: Severity::High,
+                        confidence: evidence.confidence,
+                        evidence_ids: vec![evidence.id.clone()],
+                        recommended_action_ids: Vec::new(),
                         requires_restart: false,
                     },
                 );
@@ -303,6 +495,85 @@ pub fn correlate(snapshots: &[ModuleSnapshot]) -> Vec<Finding> {
                             requires_restart: false,
                         },
                     );
+                }
+
+                let nonpaged_mb = evidence
+                    .facts
+                    .get("kernel_nonpaged_mb")
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .unwrap_or(0);
+                let commit_percent = evidence
+                    .facts
+                    .get("commit_percent")
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .unwrap_or(0);
+                let handle_count = evidence
+                    .facts
+                    .get("handle_count")
+                    .and_then(|value| value.parse::<u64>().ok())
+                    .unwrap_or(0);
+                if nonpaged_mb >= 2048 || commit_percent >= 90 || handle_count >= 150_000 {
+                    push_finding(
+                        &mut findings,
+                        &mut seen_ids,
+                        Finding {
+                            id: "finding-kernel-pool-pressure".to_owned(),
+                            title: "Kernel memory pool, commit, or handle usage is elevated".to_owned(),
+                            description: format!("Native kernel counters report nonpaged pool {nonpaged_mb} MB, commit charge {commit_percent}%, and {handle_count} open kernel handles."),
+                            impact: "A kernel driver pool leak or commit exhaustion can cause allocation failures or BSODs.".to_owned(),
+                            severity: Severity::High,
+                            confidence: Confidence::High,
+                            evidence_ids: vec![evidence.id.clone()],
+                            recommended_action_ids: Vec::new(),
+                            requires_restart: false,
+                        },
+                    );
+                }
+
+                if let Some(code) = evidence.facts.get("bugcheck_code").filter(|c| !c.is_empty()) {
+                    let is_live = evidence
+                        .facts
+                        .get("live_kernel_report")
+                        .map(|value| value == "true")
+                        .unwrap_or(false);
+                    let dump_name = evidence
+                        .facts
+                        .get("dump_name")
+                        .cloned()
+                        .unwrap_or_else(|| "crash dump".to_owned());
+                    if is_live {
+                        push_finding(
+                            &mut findings,
+                            &mut seen_ids,
+                            Finding {
+                                id: "finding-live-kernel-watchdog".to_owned(),
+                                title: format!("Live kernel watchdog dump captured ({code})"),
+                                description: format!("Windows captured a non-fatal live kernel dump ({dump_name}) with code {code}."),
+                                impact: "A driver or hardware subsystem stalled and recovered without a full crash, but recurring dumps signal instability.".to_owned(),
+                                severity: Severity::Medium,
+                                confidence: Confidence::High,
+                                evidence_ids: vec![evidence.id.clone()],
+                                recommended_action_ids: Vec::new(),
+                                requires_restart: false,
+                            },
+                        );
+                    } else {
+                        push_finding(
+                            &mut findings,
+                            &mut seen_ids,
+                            Finding {
+                                id: "finding-kernel-bugcheck".to_owned(),
+                                title: "Windows recovered from a kernel bugcheck (BSOD)".to_owned(),
+                                description: format!("Crash dump {dump_name} recorded kernel stop code {code}."),
+                                impact: "Kernel bugchecks terminate the OS immediately and can cause unsaved data loss or filesystem corruption.".to_owned(),
+                                severity: Severity::Critical,
+                                confidence: Confidence::High,
+                                evidence_ids: vec![evidence.id.clone()],
+                                recommended_action_ids: vec!["dism-restore-health".to_owned(), "sfc-repair".to_owned()],
+                                requires_restart: true,
+                            },
+                        );
+                    }
                 }
             }
 

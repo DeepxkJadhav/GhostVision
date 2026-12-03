@@ -57,8 +57,8 @@ export function validateSettings(value: unknown): AppSettings {
   }
 
   const retention = candidate.retainReports;
-  if (typeof retention !== 'number' || !Number.isInteger(retention) || retention < 1 || retention > 50) {
-    throw new Error('Report retention must be between 1 and 50.');
+  if (typeof retention !== 'number' || !Number.isInteger(retention) || retention < 1 || retention > 100) {
+    throw new Error('Report retention must be between 1 and 100.');
   }
 
   return {

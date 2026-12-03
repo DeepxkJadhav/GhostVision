@@ -13,6 +13,7 @@ export interface Evidence {
   observed: string;
   interpretation: string;
   collectedAt: string;
+  facts?: Record<string, string>;
 }
 
 export interface Finding {
@@ -59,6 +60,8 @@ export interface ScanModule {
   durationMs?: number;
   summary?: string;
   error?: string;
+  evidence?: Evidence[];
+  notes?: string[];
 }
 
 export interface ScanSummary {

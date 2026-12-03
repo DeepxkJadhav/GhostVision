@@ -73,6 +73,72 @@ pub fn collect() -> ModuleSnapshot {
         .with_fact("logical_processors", processors.to_string())
         .with_fact("os_arch", std::env::consts::ARCH.to_owned()),
     );
+
+    let posture = crate::kernel::collect_kernel_posture();
+    let hvci_label = match posture.hvci_enabled {
+        Some(true) => "enabled",
+        Some(false) => "disabled",
+        None => "unknown",
+    };
+    let vbs_label = match posture.vbs_enabled {
+        Some(true) => "enabled",
+        Some(false) => "disabled",
+        None => "unknown",
+    };
+    let blocklist_label = match posture.vulnerable_driver_blocklist {
+        Some(true) => "enabled",
+        Some(false) => "disabled",
+        None => "unknown",
+    };
+    let reboot_detail = if posture.pending_reboot {
+        posture.pending_reboot_reasons.join("; ")
+    } else {
+        "none".to_owned()
+    };
+    snapshot.evidence.push(
+        Evidence::new(
+            "kernel-boot-posture",
+            ModuleId::System,
+            "Kernel boot, integrity & pending reboot posture",
+            format!(
+                "Boot options: '{}'; HVCI={hvci_label}, VBS={vbs_label}, driver blocklist={blocklist_label}, Driver Verifier={}, pending reboot={}.",
+                if posture.boot_flags.raw_options.is_empty() {
+                    "default"
+                } else {
+                    posture.boot_flags.raw_options.as_str()
+                },
+                if posture.driver_verifier_active {
+                    "ACTIVE"
+                } else {
+                    "inactive"
+                },
+                if posture.pending_reboot {
+                    "yes"
+                } else {
+                    "no"
+                }
+            ),
+            Confidence::High,
+        )
+        .with_fact("boot_options", posture.boot_flags.raw_options)
+        .with_fact("test_signing", posture.boot_flags.test_signing.to_string())
+        .with_fact("kernel_debug", posture.boot_flags.kernel_debug.to_string())
+        .with_fact(
+            "no_integrity_checks",
+            posture.boot_flags.no_integrity_checks.to_string(),
+        )
+        .with_fact("safe_boot", posture.boot_flags.safe_boot.to_string())
+        .with_fact("hvci_enabled", hvci_label)
+        .with_fact("vbs_enabled", vbs_label)
+        .with_fact("vulnerable_driver_blocklist", blocklist_label)
+        .with_fact(
+            "driver_verifier_active",
+            posture.driver_verifier_active.to_string(),
+        )
+        .with_fact("driver_verifier_targets", posture.driver_verifier_targets)
+        .with_fact("pending_reboot", posture.pending_reboot.to_string())
+        .with_fact("pending_reboot_reasons", reboot_detail),
+    );
     snapshot
 }
 

@@ -122,6 +122,8 @@ function normalizeModule(input: unknown): ScanModule {
               : 'complete';
   const notes = stringArray(input, 'notes');
   const summary = stringValue(input, notes.join('; '), 'summary');
+  const rawEvidence = arrayValue(input, 'evidence');
+  const evidence = rawEvidence.length ? rawEvidence.map(normalizeEvidence) : undefined;
   const module: ScanModule = {
     id,
     label: stringValue(input, moduleLabel(id), 'label', 'name'),
@@ -134,22 +136,34 @@ function normalizeModule(input: unknown): ScanModule {
   if (typeof duration === 'number') module.durationMs = duration;
   if (summary) module.summary = summary;
   if (typeof error === 'string') module.error = error;
+  if (evidence && evidence.length > 0) module.evidence = evidence;
+  if (notes.length > 0) module.notes = notes;
   return module;
 }
 
 function normalizeEvidence(input: unknown): Finding['evidence'][number] {
   const raw = record(input);
   const module = stringValue(raw, 'unknown', 'module');
-  const facts = record(value(raw, 'facts'));
+  const rawFacts = record(value(raw, 'facts'));
+  const facts: Record<string, string> = {};
+  for (const [key, fact] of Object.entries(rawFacts)) {
+    if (fact !== undefined && fact !== null) {
+      facts[key] = String(fact);
+    }
+  }
   const factSummary = Object.entries(facts)
-    .map(([key, fact]) => `${key}: ${String(fact)}`)
+    .map(([key, fact]) => `${key}: ${fact}`)
     .join('; ');
-  return {
+  const item: Finding['evidence'][number] = {
     source: stringValue(raw, moduleLabel(module), 'source', 'title', 'module'),
     observed: stringValue(raw, 'No observation was recorded.', 'observed', 'observation'),
     interpretation: stringValue(raw, factSummary || 'No additional interpretation was recorded.', 'interpretation'),
     collectedAt: stringValue(raw, new Date().toISOString(), 'collected_at', 'collectedAt', 'observed_at'),
   };
+  if (Object.keys(facts).length > 0) {
+    item.facts = facts;
+  }
+  return item;
 }
 
 function addEvidenceToCatalog(
@@ -200,7 +214,18 @@ function normalizeFinding(
   };
 }
 
+function inferActionCategory(id: string): string {
+  if (id.startsWith('service-restart:')) return 'Services';
+  if (id.startsWith('device-restart:')) return 'Devices';
+  if (id.includes('dism') || id.includes('sfc')) return 'System integrity';
+  if (id.includes('chkdsk')) return 'Storage';
+  if (id.includes('dns') || id.includes('netsh')) return 'Network';
+  if (id.includes('defender')) return 'Security';
+  return 'System';
+}
+
 function normalizeAction(input: unknown): RemediationAction {
+  const id = stringValue(input, 'unknown-action', 'id', 'action_id', 'actionId');
   const durationSeconds = numberValue(input, 300, 'estimated_duration_seconds', 'estimatedDurationSeconds');
   const durationMinutes = numberValue(
     input,
@@ -209,10 +234,10 @@ function normalizeAction(input: unknown): RemediationAction {
     'estimatedDurationMinutes',
   );
   return {
-    id: stringValue(input, 'unknown-action', 'id', 'action_id', 'actionId'),
+    id,
     title: stringValue(input, 'Remediation action', 'title'),
     description: stringValue(input, 'No description was provided.', 'description'),
-    category: stringValue(input, 'System', 'category'),
+    category: stringValue(input, inferActionCategory(id), 'category'),
     risk: normalizeRisk(input),
     severity: normalizeSeverity(input),
     requiresRestart: booleanValue(input, false, 'requires_restart', 'requiresRestart'),

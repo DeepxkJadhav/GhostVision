@@ -9,14 +9,40 @@ import { ServiceManager } from './service-manager';
 const isDevelopment = !app.isPackaged;
 let mainWindow: BrowserWindow | undefined;
 
+function resolveLocalDevUrl(): { url: string; origin: string; wsOrigin: string } | undefined {
+  if (!isDevelopment) return undefined;
+  const raw = process.env.VITE_DEV_SERVER_URL;
+  if (!raw) return undefined;
+  try {
+    const parsed = new URL(raw);
+    if (
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost')
+    ) {
+      const wsProtocol = parsed.protocol === 'https:' ? 'wss:' : 'ws:';
+      return {
+        url: parsed.toString(),
+        origin: parsed.origin,
+        wsOrigin: `${wsProtocol}//${parsed.host}`,
+      };
+    }
+  } catch {
+    // Ignore malformed dev server URL and fall back to built renderer assets.
+  }
+  return undefined;
+}
+
 function applySecurityPolicy(): void {
+  const devTarget = resolveLocalDevUrl();
+  const csp = devTarget
+    ? `default-src 'self'; script-src 'self' 'unsafe-inline' ${devTarget.origin}; style-src 'self' 'unsafe-inline' ${devTarget.origin}; img-src 'self' data:; font-src 'self'; connect-src 'self' ${devTarget.origin} ${devTarget.wsOrigin}`
+    : "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'";
+
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     callback({
       responseHeaders: {
         ...details.responseHeaders,
-        'Content-Security-Policy': [
-          "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'",
-        ],
+        'Content-Security-Policy': [csp],
       },
     });
   });
@@ -70,9 +96,9 @@ async function createWindow(): Promise<void> {
     if (currentUrl && url !== currentUrl) event.preventDefault();
   });
 
-  const developmentUrl = process.env.VITE_DEV_SERVER_URL;
-  if (isDevelopment && developmentUrl) {
-    await mainWindow.loadURL(developmentUrl);
+  const devTarget = resolveLocalDevUrl();
+  if (devTarget) {
+    await mainWindow.loadURL(devTarget.url);
   } else {
     await mainWindow.loadFile(join(__dirname, '../../renderer/index.html'));
   }

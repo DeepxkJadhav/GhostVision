@@ -71,10 +71,33 @@ pub fn install_service() -> AppResult<()> {
         .output()
         .map_err(|error| app_error(format!("failed to invoke sc.exe: {error}")))?;
     if !output.status.success() {
-        return Err(app_error(format!(
-            "sc.exe create failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        )));
+        // sc.exe writes failure details (including error 1073 when the service already exists) to stdout.
+        let create_err = combined_sc_output(&output);
+        if output.status.code() == Some(1073) || create_err.contains("already exists") {
+            let reconfig = Command::new(system32_dir().join("sc.exe"))
+                .arg("config")
+                .arg(SERVICE_NAME)
+                .arg("type=")
+                .arg("own")
+                .arg("start=")
+                .arg("auto")
+                .arg("binPath=")
+                .arg(&binary_path)
+                .arg("DisplayName=")
+                .arg(SERVICE_DISPLAY_NAME)
+                .arg("obj=")
+                .arg("LocalSystem")
+                .output()
+                .map_err(|error| app_error(format!("failed to invoke sc.exe config: {error}")))?;
+            if !reconfig.status.success() {
+                return Err(app_error(format!(
+                    "sc.exe config failed: {}",
+                    combined_sc_output(&reconfig)
+                )));
+            }
+        } else {
+            return Err(app_error(format!("sc.exe create failed: {create_err}")));
+        }
     }
     let start = Command::new(system32_dir().join("sc.exe"))
         .arg("start")
@@ -82,12 +105,26 @@ pub fn install_service() -> AppResult<()> {
         .output()
         .map_err(|error| app_error(format!("failed to invoke sc.exe: {error}")))?;
     if !start.status.success() {
-        return Err(app_error(format!(
-            "service was created but could not be started: {}",
-            String::from_utf8_lossy(&start.stderr).trim()
-        )));
+        let start_err = combined_sc_output(&start);
+        if start.status.code() != Some(1056) && !start_err.contains("already running") {
+            return Err(app_error(format!(
+                "service was created but could not be started: {start_err}"
+            )));
+        }
     }
     Ok(())
+}
+
+#[cfg(windows)]
+fn combined_sc_output(output: &std::process::Output) -> String {
+    let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    match (stdout.is_empty(), stderr.is_empty()) {
+        (false, false) => format!("{stdout}; {stderr}"),
+        (false, true) => stdout,
+        (true, false) => stderr,
+        (true, true) => format!("exit code {:?}", output.status.code()),
+    }
 }
 
 #[cfg(windows)]
@@ -110,10 +147,10 @@ pub fn uninstall_service() -> AppResult<()> {
         .output()
         .map_err(|error| app_error(format!("failed to invoke sc.exe: {error}")))?;
     if !output.status.success() {
-        return Err(app_error(format!(
-            "sc.exe delete failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        )));
+        let delete_err = combined_sc_output(&output);
+        if output.status.code() != Some(1060) && !delete_err.contains("does not exist") {
+            return Err(app_error(format!("sc.exe delete failed: {delete_err}")));
+        }
     }
     let _ = fs::remove_file(client_sid_path());
     remove_service_binary();

@@ -41,7 +41,9 @@ describe('main-process security boundaries', () => {
     });
     expect(settings.retainReports).toBe(10);
     expect(settings.telemetryEnabled).toBe(false);
+    expect(validateSettings({ scanScope: 'standard', retainReports: 100 }).retainReports).toBe(100);
     expect(() => validateSettings({ scanScope: 'standard', retainReports: 0 })).toThrow(/retention/i);
+    expect(() => validateSettings({ scanScope: 'standard', retainReports: 101 })).toThrow(/retention/i);
     expect(validateSettings({ scanScope: 'standard', retainReports: 5 })).toMatchObject({
       includePerformanceSample: false,
       includeSecurityStatus: false,

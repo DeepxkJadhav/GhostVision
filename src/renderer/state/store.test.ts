@@ -140,4 +140,16 @@ describe('renderer application state', () => {
     expect(checkpoint.restorePointCreated).toBe(false);
     expect(checkpoint.restorePointMessage).toMatch(/rollback is unavailable/i);
   });
+
+  it('selects the highest-severity sorted finding on scan completion', () => {
+    const lowFinding: Finding = { ...finding, id: 'finding-low', severity: 'low', title: 'Low issue' };
+    const criticalFinding: Finding = { ...finding, id: 'finding-critical', severity: 'critical', title: 'Critical issue' };
+    const state = appReducer(initialState, {
+      type: 'scan-complete',
+      result: { ...result, findings: [lowFinding, criticalFinding] },
+    });
+
+    expect(state.findings.map((item) => item.id)).toEqual(['finding-critical', 'finding-low']);
+    expect(state.selectedFindingId).toBe('finding-critical');
+  });
 });

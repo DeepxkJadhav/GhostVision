@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Obsidian Telemetry — Windows System Doctor Design System</title>
+  <style>
+    :root, [data-theme="dark"] {
+      color-scheme: dark;
+      --bg-canvas: #0b0e14;
+      --bg-sidebar: #0e121a;
+      --bg-surface: #12161f;
+      --bg-surface-elevated: #171c28;
+      --bg-surface-muted: #1e2534;
+      --text-primary: #f1f5f9;
+      --text-secondary: #b6c2d3;
+      --text-muted: #7d8ca3;
+      --border-subtle: #222938;
+      --border-strong: #313b4f;
+      --accent: #2e90fa;
+      --accent-hover: #53a7ff;
+      --accent-soft: rgba(46, 144, 250, 0.14);
+      --accent-text: #8ec5ff;
+      --success: #34d399;
+      --success-soft: rgba(52, 211, 153, 0.13);
+      --warning: #fbbf24;
+      --warning-soft: rgba(251, 191, 36, 0.13);
+      --danger: #f87171;
+      --danger-soft: rgba(248, 113, 113, 0.14);
+      --high: #fb923c;
+      --high-soft: rgba(251, 146, 60, 0.15);
+      --low: #38bdf8;
+      --low-soft: rgba(56, 189, 248, 0.14);
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.36);
+      --font-sans: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+      --font-mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+    }
+    [data-theme="light"] {
+      color-scheme: light;
+      --bg-canvas: #f4f5f7;
+      --bg-sidebar: #f8f9fb;
+      --bg-surface: #ffffff;
+      --bg-surface-elevated: #f9fafb;
+      --bg-surface-muted: #eceff3;
+      --text-primary: #111827;
+      --text-secondary: #4b5563;
+      --text-muted: #6b7280;
+      --border-subtle: #e2e5ea;
+      --border-strong: #cbd2dc;
+      --accent: #0f62fe;
+      --accent-hover: #0353e9;
+      --accent-soft: rgba(15, 98, 254, 0.09);
+      --accent-text: #0f62fe;
+      --success: #059669;
+      --success-soft: #ecfdf5;
+      --warning: #b45309;
+      --warning-soft: #fffbeb;
+      --danger: #dc2626;
+      --danger-soft: #fef2f2;
+      --high: #c2410c;
+      --high-soft: #ffedd5;
+      --low: #0369a1;
+      --low-soft: #e0f2fe;
+      --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06);
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: var(--font-sans); font-size: 14px; line-height: 1.55; background: var(--bg-canvas); color: var(--text-primary); }
+    .wrap { max-width: 1180px; margin: 0 auto; padding: 32px 24px 64px; display: flex; flex-direction: column; gap: 28px; }
+    header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; border-bottom: 1px solid var(--border-subtle); padding-bottom: 20px; }
+    .eyebrow { margin: 0 0 4px; color: var(--accent-text); font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+    h1 { margin: 0; font-size: 28px; letter-spacing: -0.025em; }
+    h2 { margin: 0 0 12px; font-size: 16px; letter-spacing: -0.01em; }
+    .muted { color: var(--text-muted); margin: 4px 0 0; }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .btn { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--bg-surface); color: var(--text-primary); font-weight: 600; cursor: pointer; }
+    .btn.primary { background: var(--accent); border-color: var(--accent); color: #ffffff; }
+    .btn.primary:hover { background: var(--accent-hover); }
+    .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+    .panel { background: var(--bg-surface); border: 1px solid var(--border-subtle); border-radius: 12px; padding: 18px; box-shadow: var(--shadow-sm); }
+    .swatch { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--bg-surface-elevated); }
+    .chip { width: 32px; height: 32px; border-radius: 6px; border: 1px solid var(--border-strong); flex-shrink: 0; }
+    .badge-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .badge { padding: 3px 9px; border-radius: 9999px; font-size: 11px; font-weight: 700; }
+    .kpi { display: flex; flex-direction: column; gap: 4px; }
+    .kpi strong { font-size: 24px; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+    .kpi span { font-size: 12px; color: var(--text-muted); }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border-subtle); }
+    th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--text-muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <p class="eyebrow">Obsidian Telemetry · Design System v2.0</p>
+        <h1>Windows System Doctor</h1>
+        <p class="muted">Self-contained interactive preview of palette tokens, typography, badges, and kernel telemetry surfaces.</p>
+      </div>
+      <button class="btn primary" id="toggle-theme" type="button">Switch to Light Mode</button>
+    </header>
+
+    <section class="panel">
+      <h2>Surface & Semantic Tokens</h2>
+      <div class="grid">
+        <div class="swatch"><span class="chip" style="background: var(--bg-canvas)"></span><div><strong>bgCanvas</strong><div class="mono muted">Canvas</div></div></div>
+        <div class="swatch"><span class="chip" style="background: var(--bg-surface)"></span><div><strong>bgSurface</strong><div class="mono muted">Panel</div></div></div>
+        <div class="swatch"><span class="chip" style="background: var(--bg-surface-elevated)"></span><div><strong>bgSurfaceElevated</strong><div class="mono muted">Inset Card</div></div></div>
+        <div class="swatch"><span class="chip" style="background: var(--accent)"></span><div><strong>accent</strong><div class="mono muted">Cobalt Action</div></div></div>
+        <div class="swatch"><span class="chip" style="background: var(--success)"></span><div><strong>success</strong><div class="mono muted">Verified</div></div></div>
+        <div class="swatch"><span class="chip" style="background: var(--warning)"></span><div><strong>warning</strong><div class="mono muted">Caution</div></div></div>
+        <div class="swatch"><span class="chip" style="background: var(--danger)"></span><div><strong>danger</strong><div class="mono muted">Critical</div></div></div>
+        <div class="swatch"><span class="chip" style="background: var(--high)"></span><div><strong>high</strong><div class="mono muted">High Impact</div></div></div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Kernel Telemetry Readouts & Typography</h2>
+      <div class="grid" style="margin-bottom: 18px;">
+        <div class="swatch kpi"><span>Loaded Ring-0 Drivers</span><strong>194</strong><span><span class="mono">EnumDeviceDrivers</span></span></div>
+        <div class="swatch kpi"><span>Nonpaged Kernel Pool</span><strong>248 MB</strong><span><span class="mono">K32GetPerformanceInfo</span></span></div>
+        <div class="swatch kpi"><span>Commit Charge</span><strong>42%</strong><span><span class="mono">13.4 / 32.0 GB</span></span></div>
+        <div class="swatch kpi"><span>Kernel Handles</span><strong>84,120</strong><span><span class="mono">3,412 threads</span></span></div>
+      </div>
+      <div class="badge-row">
+        <span class="badge" style="color: var(--danger); background: var(--danger-soft);">Critical</span>
+        <span class="badge" style="color: var(--high); background: var(--high-soft);">High</span>
+        <span class="badge" style="color: var(--warning); background: var(--warning-soft);">Medium</span>
+        <span class="badge" style="color: var(--low); background: var(--low-soft);">Low</span>
+        <span class="badge" style="color: var(--success); background: var(--success-soft);">Verified Fixed</span>
+        <span class="badge" style="color: var(--accent-text); background: var(--accent-soft);">HVCI Enforced</span>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Kernel Integrity & BugCheck Sample Table</h2>
+      <table>
+        <thead><tr><th>Subsystem</th><th>Probe</th><th>Observed Value</th><th>Posture</th></tr></thead>
+        <tbody>
+          <tr><td>Boot Options</td><td class="mono">SystemStartOptions</td><td class="mono">NOEXECUTE=OPTIN</td><td><span class="badge" style="color: var(--success); background: var(--success-soft);">Hardened</span></td></tr>
+          <tr><td>Memory Integrity</td><td class="mono">HVCI / VBS</td><td class="mono">Enabled=1</td><td><span class="badge" style="color: var(--success); background: var(--success-soft);">Active</span></td></tr>
+          <tr><td>Crash Forensics</td><td class="mono">PAGEDU64</td><td class="mono">0x00000133 DPC_WATCHDOG_VIOLATION</td><td><span class="badge" style="color: var(--danger); background: var(--danger-soft);">Critical</span></td></tr>
+        </tbody>
+      </table>
+    </section>
+  </div>
+  <script>
+    const root = document.documentElement;
+    const btn = document.getElementById('toggle-theme');
+    btn.addEventListener('click', () => {
+      const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      root.setAttribute('data-theme', next);
+      btn.textContent = next === 'dark' ? 'Switch to Light Mode' : 'Switch to Dark Mode';
+    });
+  </script>
+</body>
+</html>

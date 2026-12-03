@@ -11,9 +11,11 @@ pub mod devices;
 pub mod drivers;
 pub mod events;
 pub mod findings;
+pub mod kernel;
 pub mod memory;
 pub mod network;
 pub mod performance;
+pub mod platform;
 pub mod protocol;
 pub mod remediation;
 pub mod security;
@@ -502,9 +504,78 @@ fn run_scan(request_source: Option<&RequestSource>, output_path: &Path) -> Resul
         limitations.push("Crash-dump evidence collection was disabled by the request.".to_owned());
     }
 
-    let mut modules = Vec::with_capacity(modules_to_collect.len());
+    let mut snapshots_by_index: Vec<Option<ModuleSnapshot>> = vec![None; modules_to_collect.len()];
     let total = modules_to_collect.len();
-    for (index, module) in modules_to_collect.iter().copied().enumerate() {
+    let perf_pos = modules_to_collect
+        .iter()
+        .position(|module| *module == ModuleId::Performance);
+
+    // Emit started events up front for concurrent collectors so the UI shows live parallel activity.
+    let concurrent_indices: Vec<usize> = (0..total)
+        .filter(|index| Some(*index) != perf_pos)
+        .collect();
+    for &index in &concurrent_indices {
+        let module = modules_to_collect[index];
+        sink.emit(&RunEvent::new(
+            EventKind::ModuleStarted,
+            correlation_id.as_str(),
+            EventPayload::ModuleStarted {
+                module,
+                index: index + 1,
+                total,
+            },
+        ))?;
+        sink.emit(&RunEvent::new(
+            EventKind::ModuleProgress,
+            correlation_id.as_str(),
+            EventPayload::ModuleProgress {
+                module,
+                completed: 1,
+                total: 3,
+                message: format!("Inspecting {} subsystem…", module_name(module)),
+            },
+        ))?;
+    }
+
+    if !concurrent_indices.is_empty() {
+        let request_ref = &request;
+        let (tx, rx) = std::sync::mpsc::channel::<(usize, ModuleId, ModuleSnapshot)>();
+        std::thread::scope(|scope| {
+            for &index in &concurrent_indices {
+                let module = modules_to_collect[index];
+                let sender = tx.clone();
+                scope.spawn(move || {
+                    let snapshot = collect_module(module, request_ref);
+                    let _ = sender.send((index, module, snapshot));
+                });
+            }
+            drop(tx);
+            for (index, module, snapshot) in rx {
+                let _ = sink.emit(&RunEvent::new(
+                    EventKind::ModuleProgress,
+                    correlation_id.as_str(),
+                    EventPayload::ModuleProgress {
+                        module,
+                        completed: 1,
+                        total: 1,
+                        message: format!("{} collection finished", module_name(module)),
+                    },
+                ));
+                let _ = sink.emit(&RunEvent::new(
+                    EventKind::ModuleCompleted,
+                    correlation_id.as_str(),
+                    EventPayload::ModuleCompleted {
+                        snapshot: snapshot.clone(),
+                    },
+                ));
+                snapshots_by_index[index] = Some(snapshot);
+            }
+        });
+    }
+
+    // Performance sampling runs isolated after concurrent probes so parallel collector I/O does not skew counters.
+    if let Some(index) = perf_pos {
+        let module = ModuleId::Performance;
         sink.emit(&RunEvent::new(
             EventKind::ModuleStarted,
             correlation_id.as_str(),
@@ -532,6 +603,15 @@ fn run_scan(request_source: Option<&RequestSource>, output_path: &Path) -> Resul
                 snapshot: snapshot.clone(),
             },
         ))?;
+        snapshots_by_index[index] = Some(snapshot);
+    }
+
+    let mut modules = Vec::with_capacity(total);
+    for (index, item) in snapshots_by_index.into_iter().enumerate() {
+        let module = modules_to_collect[index];
+        let snapshot = item.unwrap_or_else(|| {
+            ModuleSnapshot::empty(module, CollectionStatus::Failed, "collector did not report")
+        });
         match snapshot.status {
             CollectionStatus::Complete => {}
             CollectionStatus::Partial => {

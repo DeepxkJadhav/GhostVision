@@ -1,5 +1,6 @@
 import type { RemediationAction, RiskLevel } from '../../shared/contracts';
 import { EmptyState, InlineNotice, RiskBadge, SectionHeader, SeverityBadge } from './Common';
+import { IconCheck, IconPlan } from './Icons';
 
 interface RepairPlanProps {
   actions: RemediationAction[];
@@ -21,37 +22,86 @@ export default function RepairPlan({ actions, selectedIds, onToggle, onApprove }
   const totalMinutes = selected.reduce((sum, action) => sum + action.estimatedDurationMinutes, 0);
 
   if (!actions.length) {
-    return <div className="view-stack"><SectionHeader eyebrow="Step 3" title="Repair plan" description="Recommended repairs appear here after a scan." /><EmptyState icon="◇" title="No repair plan yet" description="Run a scan to correlate evidence and generate safe, supported repair options." /></div>;
+    return (
+      <div className="view-stack">
+        <SectionHeader
+          eyebrow="Step 3"
+          title="Repair plan"
+          description="Recommended repairs appear here after a scan."
+        />
+        <EmptyState
+          icon={<IconPlan width={22} height={22} />}
+          title="No repair plan yet"
+          description="Run a scan to correlate evidence and generate safe, supported repair options."
+        />
+      </div>
+    );
   }
 
   return (
     <div className="view-stack">
-      <SectionHeader eyebrow="Step 3 · Plan" title="Review proposed repairs" description="Every action is opt-in. Risk, expected effect, restart needs, and verification are shown before approval." />
-      <InlineNotice tone="info"><strong>Nothing has changed.</strong> Select only the actions you want to run, then review the approval confirmation.</InlineNotice>
+      <SectionHeader
+        eyebrow="Step 3 · Plan"
+        title="Review proposed repairs"
+        description="Every action is opt-in. Risk, expected effect, restart needs, and verification are shown before approval."
+      />
+      <InlineNotice tone="info">
+        <strong>Nothing has changed.</strong> Select only the actions you want to run, then review the approval confirmation.
+      </InlineNotice>
       <div className="plan-groups">
         {groups.map((group) => {
           const groupActions = actions.filter((action) => action.risk === group.risk);
           if (!groupActions.length) return null;
           return (
             <section className="panel plan-group" key={group.risk}>
-              <div className="panel-heading"><div><h3>{group.title}</h3><p>{group.description}</p></div><RiskBadge risk={group.risk} /></div>
+              <div className="panel-heading">
+                <div>
+                  <h3>{group.title}</h3>
+                  <p>{group.description}</p>
+                </div>
+                <RiskBadge risk={group.risk} />
+              </div>
               <div className="action-list">
                 {groupActions.map((action) => {
                   const checked = selectedIds.includes(action.id);
                   return (
                     <label className={`action-card ${checked ? 'selected' : ''}`} key={action.id}>
-                      <input type="checkbox" checked={checked} onChange={() => onToggle(action.id)} disabled={action.risk === 'manual'} />
-                      <span className="custom-check" aria-hidden="true">✓</span>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={() => onToggle(action.id)}
+                        disabled={action.risk === 'manual'}
+                      />
+                      <span className="custom-check" aria-hidden="true">
+                        <IconCheck width={13} height={13} />
+                      </span>
                       <div className="action-content">
-                        <div className="action-title"><h4>{action.title}</h4><SeverityBadge severity={action.severity} /></div>
+                        <div className="action-title">
+                          <h4>{action.title}</h4>
+                          <SeverityBadge severity={action.severity} />
+                        </div>
                         <p>{action.description}</p>
                         <dl className="action-facts">
-                          <div><dt>Duration</dt><dd>~{action.estimatedDurationMinutes} min</dd></div>
-                          <div><dt>Restart</dt><dd>{action.requiresRestart ? 'Required' : 'Not required'}</dd></div>
-                          <div><dt>Elevation</dt><dd>{action.requiresElevation ? 'Administrator prompt' : 'Not required'}</dd></div>
-                          <div><dt>Rollback</dt><dd>{action.rollbackAvailable ? 'Available' : 'Not available'}</dd></div>
+                          <div>
+                            <dt>Duration</dt>
+                            <dd className="mono">~{action.estimatedDurationMinutes} min</dd>
+                          </div>
+                          <div>
+                            <dt>Restart</dt>
+                            <dd>{action.requiresRestart ? 'Required' : 'Not required'}</dd>
+                          </div>
+                          <div>
+                            <dt>Elevation</dt>
+                            <dd>{action.requiresElevation ? 'Administrator prompt' : 'Not required'}</dd>
+                          </div>
+                          <div>
+                            <dt>Rollback</dt>
+                            <dd>{action.rollbackAvailable ? 'Available' : 'Not available'}</dd>
+                          </div>
                         </dl>
-                        <p className="verification-copy"><strong>Verification:</strong> {action.verificationDescription}</p>
+                        <p className="verification-copy">
+                          <strong>Verification:</strong> {action.verificationDescription}
+                        </p>
                       </div>
                     </label>
                   );
@@ -62,8 +112,15 @@ export default function RepairPlan({ actions, selectedIds, onToggle, onApprove }
         })}
       </div>
       <section className="approval-bar" aria-label="Repair approval summary">
-        <div><strong>{selected.length} {selected.length === 1 ? 'action' : 'actions'} selected</strong><span>Estimated time: {totalMinutes} minutes</span></div>
-        <button className="button primary large" disabled={!selected.length} onClick={onApprove}>Review and approve</button>
+        <div>
+          <strong>
+            {selected.length} {selected.length === 1 ? 'action' : 'actions'} selected
+          </strong>
+          <span className="mono">Estimated time: {totalMinutes} minutes</span>
+        </div>
+        <button className="button primary large" disabled={!selected.length} onClick={onApprove}>
+          Review and approve
+        </button>
       </section>
     </div>
   );

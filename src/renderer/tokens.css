@@ -1,0 +1,162 @@
+/* Obsidian Telemetry — Design Tokens for Windows System Doctor */
+
+:root,
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --bg-canvas: #0b0e14;
+  --bg-sidebar: #0e121a;
+  --bg-surface: #12161f;
+  --bg-surface-elevated: #171c28;
+  --bg-surface-muted: #1e2534;
+  --bg-overlay: rgba(7, 10, 16, 0.78);
+
+  --text-primary: #f1f5f9;
+  --text-secondary: #b6c2d3;
+  --text-muted: #7d8ca3;
+
+  --border-subtle: #222938;
+  --border-strong: #313b4f;
+
+  --accent: #2e90fa;
+  --accent-hover: #53a7ff;
+  --accent-soft: rgba(46, 144, 250, 0.14);
+  --accent-text: #8ec5ff;
+  --focus-ring: #60a5fa;
+
+  --success: #34d399;
+  --success-soft: rgba(52, 211, 153, 0.13);
+  --warning: #fbbf24;
+  --warning-soft: rgba(251, 191, 36, 0.13);
+  --danger: #f87171;
+  --danger-soft: rgba(248, 113, 113, 0.14);
+
+  --severity-critical: #f87171;
+  --severity-critical-bg: rgba(248, 113, 113, 0.15);
+  --severity-high: #fb923c;
+  --severity-high-bg: rgba(251, 146, 60, 0.15);
+  --severity-medium: #fbbf24;
+  --severity-medium-bg: rgba(251, 191, 36, 0.14);
+  --severity-low: #38bdf8;
+  --severity-low-bg: rgba(56, 189, 248, 0.14);
+  --severity-info: #94a3b8;
+  --severity-info-bg: rgba(148, 163, 184, 0.14);
+
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.36);
+  --shadow-md: 0 10px 30px rgba(0, 0, 0, 0.42);
+
+  --font-sans: "Segoe UI Variable Text", "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Cascadia Code", "Consolas", ui-monospace, SFMono-Regular, monospace;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
+
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-pill: 9999px;
+
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-fast: 140ms;
+  --duration-base: 220ms;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --bg-canvas: #f4f5f7;
+  --bg-sidebar: #f8f9fb;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #f9fafb;
+  --bg-surface-muted: #eceff3;
+  --bg-overlay: rgba(15, 23, 42, 0.52);
+
+  --text-primary: #111827;
+  --text-secondary: #4b5563;
+  --text-muted: #6b7280;
+
+  --border-subtle: #e2e5ea;
+  --border-strong: #cbd2dc;
+
+  --accent: #0f62fe;
+  --accent-hover: #0353e9;
+  --accent-soft: rgba(15, 98, 254, 0.09);
+  --accent-text: #0f62fe;
+  --focus-ring: #2563eb;
+
+  --success: #059669;
+  --success-soft: #ecfdf5;
+  --warning: #b45309;
+  --warning-soft: #fffbeb;
+  --danger: #dc2626;
+  --danger-soft: #fef2f2;
+
+  --severity-critical: #b91c1c;
+  --severity-critical-bg: #fee2e2;
+  --severity-high: #c2410c;
+  --severity-high-bg: #ffedd5;
+  --severity-medium: #a16207;
+  --severity-medium-bg: #fef3c7;
+  --severity-low: #0369a1;
+  --severity-low-bg: #e0f2fe;
+  --severity-info: #475569;
+  --severity-info-bg: #f1f5f9;
+
+  --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06);
+  --shadow-md: 0 12px 28px rgba(15, 23, 42, 0.08);
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-theme="system"] {
+    color-scheme: light;
+
+    --bg-canvas: #f4f5f7;
+    --bg-sidebar: #f8f9fb;
+    --bg-surface: #ffffff;
+    --bg-surface-elevated: #f9fafb;
+    --bg-surface-muted: #eceff3;
+    --bg-overlay: rgba(15, 23, 42, 0.52);
+
+    --text-primary: #111827;
+    --text-secondary: #4b5563;
+    --text-muted: #6b7280;
+
+    --border-subtle: #e2e5ea;
+    --border-strong: #cbd2dc;
+
+    --accent: #0f62fe;
+    --accent-hover: #0353e9;
+    --accent-soft: rgba(15, 98, 254, 0.09);
+    --accent-text: #0f62fe;
+    --focus-ring: #2563eb;
+
+    --success: #059669;
+    --success-soft: #ecfdf5;
+    --warning: #b45309;
+    --warning-soft: #fffbeb;
+    --danger: #dc2626;
+    --danger-soft: #fef2f2;
+
+    --severity-critical: #b91c1c;
+    --severity-critical-bg: #fee2e2;
+    --severity-high: #c2410c;
+    --severity-high-bg: #ffedd5;
+    --severity-medium: #a16207;
+    --severity-medium-bg: #fef3c7;
+    --severity-low: #0369a1;
+    --severity-low-bg: #e0f2fe;
+    --severity-info: #475569;
+    --severity-info-bg: #f1f5f9;
+
+    --shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.06);
+    --shadow-md: 0 12px 28px rgba(15, 23, 42, 0.08);
+  }
+}
