@@ -1,0 +1,53 @@
+{
+  "name": "windows-system-doctor",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Evidence-based Windows diagnostics and guided remediation desktop application",
+  "main": "dist/main/main/index.js",
+  "author": "Windows System Doctor",
+  "license": "MIT",
+  "scripts": {
+    "dev": "concurrently -k \"vite --host 127.0.0.1\" \"wait-on tcp:5173 && cross-env VITE_DEV_SERVER_URL=http://127.0.0.1:5173 electron .\"",
+    "build:renderer": "vite build",
+    "build:main": "tsc -p tsconfig.main.json",
+    "build:native": "cargo build --manifest-path native/Cargo.toml --release",
+    "build": "npm run build:renderer && npm run build:main && npm run build:native && node scripts/copy-native.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.main.json --noEmit",
+    "lint": "eslint . --max-warnings=0",
+    "test": "vitest run && npm run test:native",
+    "test:native": "cargo test --manifest-path native/Cargo.toml",
+    "test:watch": "vitest",
+    "package:win": "npm run build && electron-builder --win nsis portable",
+    "start": "electron ."
+  },
+  "dependencies": {
+    "@electron-toolkit/preload": "^3.0.2",
+    "@electron-toolkit/utils": "^4.0.0",
+    "electron-updater": "^6.6.2",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.30.1",
+    "@types/node": "^24.0.10",
+    "@types/react": "^19.1.8",
+    "@types/react-dom": "^19.1.6",
+    "@vitejs/plugin-react": "^4.6.0",
+    "concurrently": "^9.2.0",
+    "cross-env": "^10.0.0",
+    "electron": "^37.2.3",
+    "electron-builder": "^26.0.12",
+    "eslint": "^9.30.1",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "eslint-plugin-react-refresh": "^0.4.20",
+    "globals": "^16.3.0",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.35.1",
+    "vite": "^7.0.4",
+    "vitest": "^3.2.4",
+    "wait-on": "^8.0.3"
+  },
+  "engines": {
+    "node": ">=20.19.0"
+  }
+}

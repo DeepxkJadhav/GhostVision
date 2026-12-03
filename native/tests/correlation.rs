@@ -1,0 +1,89 @@
+use win_doctor_helper::{
+    findings::correlate,
+    protocol::{CollectionStatus, Confidence, Evidence, ModuleId, ModuleSnapshot},
+};
+
+fn snapshot(module: ModuleId, evidence: Vec<Evidence>) -> ModuleSnapshot {
+    ModuleSnapshot {
+        module,
+        status: CollectionStatus::Complete,
+        collected_at: "2026-01-01T00:00:00Z".to_owned(),
+        evidence,
+        notes: Vec::new(),
+    }
+}
+
+#[test]
+fn low_confidence_event_evidence_does_not_create_a_storage_finding() {
+    let evidence = Evidence::new(
+        "event-low",
+        ModuleId::Events,
+        "Windows event 51",
+        "A low-confidence storage signal.",
+        Confidence::Low,
+    )
+    .with_fact("event_family", "storage");
+    let findings = correlate(&[snapshot(ModuleId::Events, vec![evidence])]);
+    assert!(findings.is_empty());
+}
+
+#[test]
+fn correlated_storage_finding_links_its_evidence_and_action() {
+    let evidence = Evidence::new(
+        "event-high",
+        ModuleId::Events,
+        "Windows event 51",
+        "Windows reported a storage error.",
+        Confidence::High,
+    )
+    .with_fact("event_family", "storage");
+    let findings = correlate(&[snapshot(ModuleId::Events, vec![evidence])]);
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].id, "finding-storage-hardware-event");
+    assert_eq!(findings[0].evidence_ids, vec!["event-high"]);
+    assert_eq!(findings[0].recommended_action_ids, vec!["chkdsk-scan"]);
+}
+
+#[test]
+fn duplicate_correlations_are_deduplicated_and_evidence_is_merged() {
+    let first = Evidence::new(
+        "event-1",
+        ModuleId::Events,
+        "Windows event 41",
+        "Unexpected shutdown.",
+        Confidence::High,
+    )
+    .with_fact("event_family", "unexpected_shutdown");
+    let second = Evidence::new(
+        "event-2",
+        ModuleId::Events,
+        "Windows event 41",
+        "Another unexpected shutdown.",
+        Confidence::High,
+    )
+    .with_fact("event_family", "unexpected_shutdown");
+    let findings = correlate(&[snapshot(ModuleId::Events, vec![first, second])]);
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].evidence_ids.len(), 2);
+    assert!(findings[0].evidence_ids.contains(&"event-1".to_owned()));
+    assert!(findings[0].evidence_ids.contains(&"event-2".to_owned()));
+}
+
+#[test]
+fn failed_service_finding_only_recommends_a_known_restart_candidate() {
+    let candidate = Evidence::new(
+        "service-1",
+        ModuleId::Services,
+        "Service failure: spooler",
+        "The print spooler stopped unexpectedly.",
+        Confidence::High,
+    )
+    .with_fact("service_name", "spooler")
+    .with_fact("restart_candidate", "true");
+    let findings = correlate(&[snapshot(ModuleId::Services, vec![candidate])]);
+    assert_eq!(findings.len(), 1);
+    assert_eq!(
+        findings[0].recommended_action_ids,
+        vec!["service-restart:spooler"]
+    );
+}

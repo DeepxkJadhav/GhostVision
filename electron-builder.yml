@@ -1,0 +1,32 @@
+appId: com.winsystemdoctor.desktop
+productName: Windows System Doctor
+copyright: Copyright © 2026 Windows System Doctor
+directories:
+  buildResources: build
+  output: release
+files:
+  - dist/**/*
+  - package.json
+  - '!**/*.test.js'
+  - '!**/*.map'
+extraResources:
+  - from: native/target/release/win-doctor-helper.exe
+    to: win-doctor-helper.exe
+asar: true
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+    - target: portable
+      arch: [x64]
+  executableName: WindowsSystemDoctor
+  requestedExecutionLevel: asInvoker
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Windows System Doctor
+portable:
+  artifactName: WindowsSystemDoctor-${version}-portable.${ext}
